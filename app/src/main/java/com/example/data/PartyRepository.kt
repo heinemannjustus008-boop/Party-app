@@ -1,0 +1,1169 @@
+package com.example.data
+
+import android.content.Context
+import android.util.Log
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+class PartyRepository(context: Context) {
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
+        context.getString(com.example.R.string.firestore_database_id)
+    )
+
+    private val roomsCollection = db.collection("rooms")
+
+    fun observeUserRooms(userId: String): Flow<List<Room>> = callbackFlow {
+        if (userId.isBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val listener = roomsCollection
+            .whereArrayContains("memberUids", userId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.e("PartyRepository", "Failed to observe user rooms", error)
+                    close(error)
+                    return@addSnapshotListener
+                }
+                val rooms = snapshot?.documents?.mapNotNull {
+                    it.toObject(Room::class.java)?.copy(id = it.id)
+                }?.sortedByDescending { it.createdAt?.time ?: 0L } ?: emptyList()
+                trySend(rooms)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun createQuickBingoRoom(
+        roomName: String,
+        items: List<String>,
+        userId: String,
+        userName: String,
+        startingCoins: Int = 1000
+    ): Result<String> {
+        return try {
+            val cleanedPool = items.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            val fitted = SmartBoardBuilder.buildAutoFittedBoard(cleanedPool)
+            val code = (100000..999999).random().toString()
+            val finalName = roomName.trim().ifBlank { "Bingo-Runde" }
+
+            val roomMap = mapOf(
+                "name" to finalName,
+                "topic" to finalName,
+                "code" to code,
+                "createdBy" to userId,
+                "memberUids" to listOf(userId),
+                "gridSize" to fitted.gridSize,
+                "startingCoins" to startingCoins,
+                "customPool" to cleanedPool,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            val docRef = roomsCollection.add(roomMap).await()
+            val roomId = docRef.id
+
+            ensureMemberExists(roomId, userId, userName, startingCoins)
+
+            val lineCount = countBingoLines(fitted.cells, fitted.gridSize)
+            val card = BingoCard(
+                roomId = roomId,
+                userId = userId,
+                userName = userName,
+                gridSize = fitted.gridSize,
+                cells = fitted.cells,
+                hasBingo = lineCount > 0,
+                bingoLineCount = lineCount
+            )
+            roomsCollection.document(roomId)
+                .collection("bingo_cards")
+                .document(userId)
+                .set(card)
+                .await()
+
+            Result.success(roomId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to create quick bingo room", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createQuickBetsRoom(
+        roomName: String,
+        draftBets: List<DraftBet>,
+        userId: String,
+        userName: String,
+        startingCoins: Int = 1000
+    ): Result<String> {
+        return try {
+            val code = (100000..999999).random().toString()
+            val finalName = roomName.trim().ifBlank { "Wett-Runde" }
+
+            val roomMap = mapOf(
+                "name" to finalName,
+                "topic" to finalName,
+                "code" to code,
+                "createdBy" to userId,
+                "memberUids" to listOf(userId),
+                "gridSize" to 3,
+                "startingCoins" to startingCoins,
+                "customPool" to emptyList<String>(),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            val docRef = roomsCollection.add(roomMap).await()
+            val roomId = docRef.id
+
+            ensureMemberExists(roomId, userId, userName, startingCoins)
+            createInitialBingoCard(roomId, userId, userName, 3, emptyList())
+
+            for (draft in draftBets) {
+                createBet(
+                    roomId = roomId,
+                    question = draft.question,
+                    category = draft.category,
+                    optionLabels = draft.options,
+                    userId = userId,
+                    userName = userName
+                )
+            }
+
+            Result.success(roomId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to create quick bets room", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createGroup(
+        groupName: String,
+        userId: String,
+        userName: String,
+        startingCoins: Int = 1000
+    ): Result<String> {
+        return try {
+            val code = (100000..999999).random().toString()
+            val finalName = groupName.trim().ifBlank { "Freundesgruppe" }
+            val safeCoins = startingCoins.coerceIn(100, 100_000)
+
+            val roomMap = mapOf(
+                "name" to finalName,
+                "topic" to finalName,
+                "code" to code,
+                "createdBy" to userId,
+                "memberUids" to listOf(userId),
+                "gridSize" to 3,
+                "startingCoins" to safeCoins,
+                "customPool" to emptyList<String>(),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            val docRef = roomsCollection.add(roomMap).await()
+            val roomId = docRef.id
+
+            ensureMemberExists(roomId, userId, userName, safeCoins)
+            createInitialBingoCard(roomId, userId, userName, 3, emptyList())
+
+            Result.success(roomId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to create group", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addDraftBetsToRoom(
+        roomId: String,
+        draftBets: List<DraftBet>,
+        userId: String,
+        userName: String
+    ): Result<Unit> {
+        return try {
+            for (draft in draftBets) {
+                createBet(
+                    roomId = roomId,
+                    question = draft.question,
+                    category = draft.category,
+                    optionLabels = draft.options,
+                    userId = userId,
+                    userName = userName
+                )
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to add draft bets to room", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun renameRoom(roomId: String, newName: String): Result<Unit> {
+        val cleaned = newName.trim()
+        if (cleaned.isBlank()) return Result.failure(Exception("Gruppenname darf nicht leer sein."))
+        return try {
+            roomsCollection.document(roomId)
+                .update(mapOf("name" to cleaned, "topic" to cleaned))
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to rename room", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun leaveRoom(roomId: String, userId: String): Result<Unit> {
+        return try {
+            roomsCollection.document(roomId)
+                .update("memberUids", FieldValue.arrayRemove(userId))
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to leave room", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteRoom(roomId: String): Result<Unit> {
+        return try {
+            roomsCollection.document(roomId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to delete room", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun refillMyCoins(roomId: String, userId: String, bonusAmount: Int = 500): Result<Unit> {
+        return try {
+            val memberRef = roomsCollection.document(roomId).collection("members").document(userId)
+            db.runTransaction { tx ->
+                val snap = tx.get(memberRef)
+                if (snap.exists()) {
+                    val current = snap.getLong("coins")?.toInt() ?: 0
+                    tx.update(memberRef, "coins", current + bonusAmount)
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to refill coins", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun refillCoinsForAll(roomId: String, bonusAmount: Int = 500): Result<Unit> {
+        return try {
+            val membersSnap = roomsCollection.document(roomId).collection("members").get().await()
+            val batch = db.batch()
+            for (doc in membersSnap.documents) {
+                val current = doc.getLong("coins")?.toInt() ?: 0
+                batch.update(doc.reference, "coins", current + bonusAmount)
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to refill coins for all", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateMemberDisplayNameAcrossRooms(roomIds: List<String>, userId: String, newName: String) {
+        val cleaned = newName.trim()
+        if (cleaned.isBlank()) return
+        for (roomId in roomIds) {
+            try {
+                val memberRef = roomsCollection.document(roomId).collection("members").document(userId)
+                if (memberRef.get().await().exists()) {
+                    memberRef.update("name", cleaned).await()
+                }
+                val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(userId)
+                if (cardRef.get().await().exists()) {
+                    cardRef.update("userName", cleaned).await()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("PartyRepository", "Could not sync nickname in room $roomId", e)
+            }
+        }
+    }
+
+    suspend fun setBoardsRevealed(roomId: String, revealed: Boolean): Result<Unit> {
+        return try {
+            roomsCollection.document(roomId)
+                .update("boardsRevealed", revealed)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to toggle boardsRevealed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun startNewRound(roomId: String, mode: NewRoundMode): Result<Int> {
+        return try {
+            val roomRef = roomsCollection.document(roomId)
+            val roomSnap = roomRef.get().await()
+            val room = roomSnap.toObject(Room::class.java) ?: return Result.failure(Exception("Gruppe nicht gefunden"))
+            val nextRound = room.roundNumber.coerceAtLeast(1) + 1
+            val pool = room.customPool
+            val defaultGrid = room.gridSize.coerceIn(2, 5)
+
+            val cardsSnap = roomRef.collection("bingo_cards").get().await()
+            val membersSnap = roomRef.collection("members").get().await()
+
+            val batch = db.batch()
+            batch.update(
+                roomRef,
+                mapOf(
+                    "roundNumber" to nextRound,
+                    "boardsRevealed" to false
+                )
+            )
+
+            for (cardDoc in cardsSnap.documents) {
+                val existing = cardDoc.toObject(BingoCard::class.java) ?: continue
+                val newCard = when (mode) {
+                    NewRoundMode.SHUFFLE_POOL, NewRoundMode.FULL_RESET_COINS -> {
+                        if (pool.isNotEmpty()) {
+                            val fitted = SmartBoardBuilder.buildAutoFittedBoard(pool)
+                            existing.copy(
+                                gridSize = fitted.gridSize,
+                                cells = fitted.cells,
+                                hasBingo = false,
+                                bingoLineCount = 0
+                            )
+                        } else {
+                            // Uncheck all cells cleanly so everyone can replay or edit
+                            val resetCells = existing.cells.map { c ->
+                                c.copy(
+                                    checked = c.text == "⭐ Freifeld",
+                                    checkedByUid = null,
+                                    checkedByName = null
+                                )
+                            }
+                            existing.copy(
+                                cells = resetCells,
+                                hasBingo = false,
+                                bingoLineCount = 0
+                            )
+                        }
+                    }
+                    NewRoundMode.FRESH_EMPTY -> {
+                        val totalCells = defaultGrid * defaultGrid
+                        val emptyCells = (0 until totalCells).map { idx ->
+                            BingoCell(id = "cell_$idx", text = "", checked = false)
+                        }
+                        existing.copy(
+                            gridSize = defaultGrid,
+                            cells = emptyCells,
+                            hasBingo = false,
+                            bingoLineCount = 0
+                        )
+                    }
+                }
+                batch.set(cardDoc.reference, newCard)
+            }
+
+            for (memberDoc in membersSnap.documents) {
+                if (mode == NewRoundMode.FULL_RESET_COINS) {
+                    batch.update(
+                        memberDoc.reference,
+                        mapOf(
+                            "bingos" to 0,
+                            "coins" to room.startingCoins.coerceIn(100, 100_000)
+                        )
+                    )
+                } else {
+                    batch.update(memberDoc.reference, "bingos", 0)
+                }
+            }
+
+            batch.commit().await()
+            Result.success(nextRound)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to start new round", e)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun ensureMemberExists(
+        roomId: String,
+        userId: String,
+        userName: String,
+        startingCoins: Int
+    ) {
+        val memberRef = roomsCollection.document(roomId).collection("members").document(userId)
+        val snapshot = memberRef.get().await()
+        if (!snapshot.exists()) {
+            val member = Member(
+                id = userId,
+                uid = userId,
+                name = userName,
+                coins = startingCoins,
+                wins = 0,
+                bingos = 0
+            )
+            memberRef.set(member).await()
+        }
+    }
+
+    private suspend fun createInitialBingoCard(
+        roomId: String,
+        userId: String,
+        userName: String,
+        gridSize: Int,
+        pool: List<String>
+    ) {
+        val fitted = if (pool.isNotEmpty()) {
+            SmartBoardBuilder.buildAutoFittedBoard(pool)
+        } else {
+            val safeGrid = gridSize.coerceIn(2, 5)
+            val totalCells = safeGrid * safeGrid
+            AutoFitBoard(
+                gridSize = safeGrid,
+                cells = (0 until totalCells).map { idx -> BingoCell(id = "cell_$idx", text = "", checked = false) },
+                summaryLabel = ""
+            )
+        }
+
+        val card = BingoCard(
+            roomId = roomId,
+            userId = userId,
+            userName = userName,
+            gridSize = fitted.gridSize,
+            cells = fitted.cells,
+            hasBingo = false,
+            bingoLineCount = 0
+        )
+
+        roomsCollection.document(roomId)
+            .collection("bingo_cards")
+            .document(userId)
+            .set(card)
+            .await()
+    }
+
+    suspend fun joinRoomByCode(code: String, userId: String, userName: String): Result<String> {
+        return try {
+            val querySnapshot = roomsCollection.whereEqualTo("code", code.trim()).get().await()
+            if (querySnapshot.isEmpty) {
+                return Result.failure(Exception("Raum mit Code $code nicht gefunden."))
+            }
+            val roomDoc = querySnapshot.documents[0]
+            val roomId = roomDoc.id
+            val room = roomDoc.toObject(Room::class.java)
+            val gridSize = (room?.gridSize ?: 3).coerceIn(2, 5)
+            val startingCoins = (room?.startingCoins ?: 1000).coerceIn(100, 100_000)
+            val customPool = room?.customPool ?: emptyList()
+
+            roomsCollection.document(roomId)
+                .update("memberUids", FieldValue.arrayUnion(userId))
+                .await()
+
+            ensureMemberExists(roomId, userId, userName, startingCoins)
+
+            val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(userId)
+            val cardSnapshot = cardRef.get().await()
+            if (!cardSnapshot.exists()) {
+                createInitialBingoCard(roomId, userId, userName, gridSize, customPool)
+            }
+
+            Result.success(roomId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to join room", e)
+            Result.failure(e)
+        }
+    }
+
+    fun observeRoom(roomId: String): Flow<Room?> = callbackFlow {
+        val listener = roomsCollection.document(roomId).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                close(error)
+                return@addSnapshotListener
+            }
+            val room = snapshot?.toObject(Room::class.java)?.copy(id = snapshot.id)
+            trySend(room)
+        }
+        awaitClose { listener.remove() }
+    }
+
+    fun observeMembers(roomId: String): Flow<List<Member>> = callbackFlow {
+        val listener = roomsCollection.document(roomId).collection("members")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+                val members = snapshot?.documents?.mapNotNull {
+                    it.toObject(Member::class.java)?.copy(id = it.id)
+                }?.sortedByDescending { it.coins } ?: emptyList()
+                trySend(members)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    fun observeBingoCards(roomId: String): Flow<List<BingoCard>> = callbackFlow {
+        val listener = roomsCollection.document(roomId).collection("bingo_cards")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+                val cards = snapshot?.documents?.mapNotNull {
+                    it.toObject(BingoCard::class.java)?.copy(id = it.id)
+                } ?: emptyList()
+                trySend(cards)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun addPoolItem(roomId: String, text: String): Result<Unit> {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return Result.failure(Exception("Text darf nicht leer sein."))
+        return try {
+            roomsCollection.document(roomId)
+                .update("customPool", FieldValue.arrayUnion(trimmed))
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to add pool item", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addPoolItems(roomId: String, items: List<String>): Result<Unit> {
+        val cleaned = items.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleaned.isEmpty()) return Result.success(Unit)
+        return try {
+            roomsCollection.document(roomId)
+                .update("customPool", FieldValue.arrayUnion(*cleaned.toTypedArray()))
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to add pool items", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removePoolItem(roomId: String, text: String): Result<Unit> {
+        return try {
+            roomsCollection.document(roomId)
+                .update("customPool", FieldValue.arrayRemove(text))
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to remove pool item", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun countBingoLines(cells: List<BingoCell>, gridSize: Int): Int {
+        val n = gridSize.coerceIn(2, 5)
+        if (cells.size < n * n) return 0
+        var count = 0
+        for (r in 0 until n) {
+            if ((0 until n).all { c ->
+                    val cell = cells[r * n + c]
+                    cell.checked && cell.text.isNotBlank()
+                }) count++
+        }
+        for (c in 0 until n) {
+            if ((0 until n).all { r ->
+                    val cell = cells[r * n + c]
+                    cell.checked && cell.text.isNotBlank()
+                }) count++
+        }
+        if ((0 until n).all { i ->
+                val cell = cells[i * n + i]
+                cell.checked && cell.text.isNotBlank()
+            }) count++
+        if ((0 until n).all { i ->
+                val cell = cells[i * n + (n - 1 - i)]
+                cell.checked && cell.text.isNotBlank()
+            }) count++
+        return count
+    }
+
+    private fun inferGridSize(card: BingoCard): Int {
+        if (card.gridSize in 2..5 && card.cells.size == card.gridSize * card.gridSize) {
+            return card.gridSize
+        }
+        val root = sqrt(card.cells.size.toDouble()).roundToInt()
+        return root.coerceIn(2, 5)
+    }
+
+    suspend fun updateBingoCell(
+        roomId: String,
+        cardId: String,
+        cellIndex: Int,
+        checked: Boolean,
+        userId: String,
+        userName: String
+    ): Result<Int> {
+        return try {
+            val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(cardId)
+            val memberRef = roomsCollection.document(roomId).collection("members").document(userId)
+
+            var awardedCoins = 0
+            db.runTransaction { transaction ->
+                val snapshot = transaction.get(cardRef)
+                val card = snapshot.toObject(BingoCard::class.java) ?: return@runTransaction
+                val memberSnap = transaction.get(memberRef)
+
+                val mutableCells = card.cells.toMutableList()
+                if (cellIndex in mutableCells.indices) {
+                    val old = mutableCells[cellIndex]
+                    if (old.text.isBlank()) return@runTransaction
+                    mutableCells[cellIndex] = old.copy(
+                        checked = checked,
+                        checkedByUid = if (checked) userId else null,
+                        checkedByName = if (checked) userName else null
+                    )
+                }
+
+                val gridSize = inferGridSize(card)
+                val oldLineCount = card.bingoLineCount
+                val lineCount = countBingoLines(mutableCells, gridSize)
+                val hasBingo = lineCount > 0
+                val lineDiff = lineCount - oldLineCount
+
+                transaction.update(
+                    cardRef,
+                    mapOf(
+                        "cells" to mutableCells,
+                        "hasBingo" to hasBingo,
+                        "bingoLineCount" to lineCount
+                    )
+                )
+
+                if (memberSnap.exists() && cardId == userId) {
+                    val currentCoins = memberSnap.getLong("coins")?.toInt() ?: 0
+                    val coinDelta = lineDiff * 100
+                    awardedCoins = coinDelta
+                    val updatedCoins = (currentCoins + coinDelta).coerceAtLeast(0)
+                    transaction.update(
+                        memberRef,
+                        mapOf("bingos" to lineCount, "coins" to updatedCoins)
+                    )
+                }
+            }.await()
+            Result.success(awardedCoins)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to update bingo cell", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateBingoCellText(
+        roomId: String,
+        cardId: String,
+        cellIndex: Int,
+        newText: String
+    ): Result<Unit> {
+        return try {
+            val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(cardId)
+            db.runTransaction { transaction ->
+                val snapshot = transaction.get(cardRef)
+                val card = snapshot.toObject(BingoCard::class.java) ?: return@runTransaction
+                val mutableCells = card.cells.toMutableList()
+                if (cellIndex in mutableCells.indices) {
+                    val old = mutableCells[cellIndex]
+                    val trimmed = newText.trim()
+                    mutableCells[cellIndex] = old.copy(
+                        text = trimmed,
+                        checked = if (trimmed.isBlank()) false else old.checked
+                    )
+                }
+                val gridSize = inferGridSize(card)
+                val lineCount = countBingoLines(mutableCells, gridSize)
+                transaction.update(
+                    cardRef,
+                    mapOf(
+                        "cells" to mutableCells,
+                        "hasBingo" to (lineCount > 0),
+                        "bingoLineCount" to lineCount
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to update bingo cell text", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveAutoFittedBingoCard(
+        roomId: String,
+        userId: String,
+        userName: String,
+        prompts: List<String>,
+        alsoAddToPool: Boolean = true
+    ): Result<Unit> {
+        return try {
+            val fitted = SmartBoardBuilder.buildAutoFittedBoard(prompts)
+            val card = BingoCard(
+                roomId = roomId,
+                userId = userId,
+                userName = userName,
+                gridSize = fitted.gridSize,
+                cells = fitted.cells,
+                hasBingo = false,
+                bingoLineCount = 0
+            )
+            roomsCollection.document(roomId)
+                .collection("bingo_cards")
+                .document(userId)
+                .set(card)
+                .await()
+
+            val memberRef = roomsCollection.document(roomId).collection("members").document(userId)
+            val memberSnap = memberRef.get().await()
+            if (memberSnap.exists()) {
+                memberRef.update("bingos", 0).await()
+            }
+
+            if (alsoAddToPool) {
+                addPoolItems(roomId, prompts)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to save auto-fitted bingo card", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveCustomBingoCard(
+        roomId: String,
+        userId: String,
+        userName: String,
+        gridSize: Int,
+        prompts: List<String>,
+        alsoAddToPool: Boolean = false
+    ): Result<Unit> {
+        return try {
+            val safeGrid = gridSize.coerceIn(2, 5)
+            val totalCells = safeGrid * safeGrid
+            val cells = (0 until totalCells).map { index ->
+                BingoCell(
+                    id = "cell_$index",
+                    text = prompts.getOrNull(index)?.trim() ?: "",
+                    checked = false
+                )
+            }
+            val card = BingoCard(
+                roomId = roomId,
+                userId = userId,
+                userName = userName,
+                gridSize = safeGrid,
+                cells = cells,
+                hasBingo = false,
+                bingoLineCount = 0
+            )
+            roomsCollection.document(roomId)
+                .collection("bingo_cards")
+                .document(userId)
+                .set(card)
+                .await()
+
+            val memberRef = roomsCollection.document(roomId).collection("members").document(userId)
+            val memberSnap = memberRef.get().await()
+            if (memberSnap.exists()) {
+                memberRef.update("bingos", 0).await()
+            }
+
+            if (alsoAddToPool) {
+                val nonEmpty = prompts.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                if (nonEmpty.isNotEmpty()) {
+                    addPoolItems(roomId, nonEmpty)
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to save custom bingo card", e)
+            Result.failure(e)
+        }
+    }
+
+    fun observeBets(roomId: String): Flow<List<Bet>> = callbackFlow {
+        val listener = roomsCollection.document(roomId).collection("bets")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+                val bets = snapshot?.documents?.mapNotNull {
+                    it.toObject(Bet::class.java)?.copy(id = it.id)
+                } ?: emptyList()
+                trySend(bets)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    fun observeUserWagersForRoom(roomId: String, betIds: List<String>, userId: String): Flow<Map<String, Wager>> = callbackFlow {
+        if (betIds.isEmpty() || userId.isBlank()) {
+            trySend(emptyMap())
+            awaitClose {}
+            return@callbackFlow
+        }
+        val currentMap = mutableMapOf<String, Wager>()
+        val registrations = betIds.map { betId ->
+            roomsCollection.document(roomId)
+                .collection("bets").document(betId)
+                .collection("wagers").document(userId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) return@addSnapshotListener
+                    val wager = snapshot?.toObject(Wager::class.java)
+                    if (wager != null && snapshot.exists()) {
+                        currentMap[betId] = wager.copy(id = snapshot.id)
+                    } else {
+                        currentMap.remove(betId)
+                    }
+                    trySend(currentMap.toMap())
+                }
+        }
+        awaitClose { registrations.forEach { it.remove() } }
+    }
+
+    fun observeAllWagersForRoom(roomId: String, betIds: List<String>): Flow<Map<String, List<Wager>>> = callbackFlow {
+        if (betIds.isEmpty()) {
+            trySend(emptyMap())
+            awaitClose {}
+            return@callbackFlow
+        }
+        val currentMap = mutableMapOf<String, List<Wager>>()
+        val registrations = betIds.map { betId ->
+            roomsCollection.document(roomId)
+                .collection("bets").document(betId)
+                .collection("wagers")
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) return@addSnapshotListener
+                    val list = snapshot?.documents?.mapNotNull { doc ->
+                        doc.toObject(Wager::class.java)?.copy(id = doc.id)
+                    }?.sortedByDescending { it.amount } ?: emptyList()
+                    currentMap[betId] = list
+                    trySend(currentMap.toMap())
+                }
+        }
+        awaitClose { registrations.forEach { it.remove() } }
+    }
+
+    suspend fun createBet(
+        roomId: String,
+        question: String,
+        category: String,
+        optionLabels: List<String>,
+        userId: String,
+        userName: String
+    ): Result<String> {
+        return try {
+            val cleanedOptions = optionLabels.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (cleanedOptions.size < 2) {
+                return Result.failure(Exception("Mindestens 2 verschiedene Optionen erforderlich."))
+            }
+            val betOptions = cleanedOptions.mapIndexed { idx, label ->
+                mapOf(
+                    "id" to "opt_$idx",
+                    "label" to label,
+                    "totalCoins" to 0
+                )
+            }
+            val betMap = mapOf(
+                "roomId" to roomId,
+                "question" to question.trim(),
+                "category" to category.trim().ifBlank { "Eigenes" },
+                "createdBy" to userId,
+                "createdByName" to userName,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "status" to "open",
+                "outcome" to null,
+                "outcomeLabel" to null,
+                "options" to betOptions,
+                "totalYes" to 0,
+                "totalNo" to 0
+            )
+            val docRef = roomsCollection.document(roomId).collection("bets").add(betMap).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to create bet", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBet(roomId: String, betId: String): Result<Unit> {
+        return try {
+            val betRef = roomsCollection.document(roomId).collection("bets").document(betId)
+            val wagers = betRef.collection("wagers").get().await()
+            if (!wagers.isEmpty) {
+                return Result.failure(Exception("Wette mit bestehenden Einsätzen kann nicht gelöscht werden."))
+            }
+            betRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to delete bet", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun placeWager(
+        roomId: String,
+        betId: String,
+        userId: String,
+        userName: String,
+        optionId: String,
+        optionLabel: String,
+        amount: Int
+    ): Result<Unit> {
+        if (amount <= 0) return Result.failure(Exception("Einsatz muss größer als 0 sein."))
+        return try {
+            val roomRef = roomsCollection.document(roomId)
+            val betRef = roomRef.collection("bets").document(betId)
+            val wagerRef = betRef.collection("wagers").document(userId)
+            val memberRef = roomRef.collection("members").document(userId)
+
+            db.runTransaction { transaction ->
+                val betSnapshot = transaction.get(betRef)
+                val bet = betSnapshot.toObject(Bet::class.java) ?: throw Exception("Wette existiert nicht.")
+                if (bet.status != "open") throw Exception("Wette ist bereits abgeschlossen.")
+
+                val roomSnapshot = transaction.get(roomRef)
+                val startingCoins = roomSnapshot.getLong("startingCoins")?.toInt() ?: 1000
+
+                val memberSnap = transaction.get(memberRef)
+                val currentCoins = if (memberSnap.exists()) {
+                    memberSnap.getLong("coins")?.toInt() ?: startingCoins
+                } else {
+                    startingCoins
+                }
+                if (currentCoins < amount) {
+                    throw Exception("Nicht genug Coins (Verfügbar: $currentCoins Coins).")
+                }
+
+                val existingWagerSnap = transaction.get(wagerRef)
+                val existingWager = if (existingWagerSnap.exists()) {
+                    existingWagerSnap.toObject(Wager::class.java)
+                } else null
+
+                if (existingWager != null && existingWager.effectiveOptionId() != optionId) {
+                    throw Exception("Du hast bereits auf '${existingWager.optionLabel.ifBlank { existingWager.option }}' gesetzt.")
+                }
+
+                val newAmount = (existingWager?.amount ?: 0) + amount
+                val wager = Wager(
+                    betId = betId,
+                    userId = userId,
+                    userName = userName,
+                    optionId = optionId,
+                    optionLabel = optionLabel,
+                    option = optionId,
+                    amount = newAmount,
+                    paidOut = false,
+                    payoutAmount = 0
+                )
+                transaction.set(wagerRef, wager)
+
+                if (memberSnap.exists()) {
+                    transaction.update(memberRef, "coins", currentCoins - amount)
+                } else {
+                    transaction.set(
+                        memberRef,
+                        Member(
+                            id = userId,
+                            uid = userId,
+                            name = userName,
+                            coins = currentCoins - amount,
+                            wins = 0,
+                            bingos = 0
+                        )
+                    )
+                }
+
+                val updatedOptions = bet.resolvedOptions().map { opt ->
+                    if (opt.id == optionId) {
+                        opt.copy(totalCoins = opt.totalCoins + amount)
+                    } else opt
+                }
+
+                val updateMap = mutableMapOf<String, Any>("options" to updatedOptions)
+                if (optionId == "yes") {
+                    updateMap["totalYes"] = bet.totalYes + amount
+                } else if (optionId == "no") {
+                    updateMap["totalNo"] = bet.totalNo + amount
+                }
+                transaction.update(betRef, updateMap)
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to place wager", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resolveBet(
+        roomId: String,
+        betId: String,
+        winningOptionId: String,
+        winningOptionLabel: String
+    ): Result<Unit> {
+        return try {
+            val roomRef = roomsCollection.document(roomId)
+            val betRef = roomRef.collection("bets").document(betId)
+            val wagersSnap = betRef.collection("wagers").get().await()
+            val wagers = wagersSnap.documents.mapNotNull { doc ->
+                doc.toObject(Wager::class.java)?.copy(id = doc.id)
+            }
+
+            db.runTransaction { transaction ->
+                val betSnapshot = transaction.get(betRef)
+                val bet = betSnapshot.toObject(Bet::class.java) ?: return@runTransaction
+                if (bet.status == "resolved") return@runTransaction
+
+                val totalPool = wagers.sumOf { it.amount }
+                val winningWagers = wagers.filter { it.effectiveOptionId() == winningOptionId }
+                val winningPool = winningWagers.sumOf { it.amount }
+
+                val affectedWagers = if (winningPool > 0) winningWagers else wagers
+                val memberDocs = affectedWagers.associate { w ->
+                    w.userId to transaction.get(roomRef.collection("members").document(w.userId))
+                }
+
+                transaction.update(
+                    betRef,
+                    mapOf(
+                        "status" to "resolved",
+                        "outcome" to winningOptionId,
+                        "outcomeLabel" to winningOptionLabel
+                    )
+                )
+
+                if (winningPool > 0) {
+                    for (w in winningWagers) {
+                        val payout = ((w.amount.toDouble() / winningPool.toDouble()) * totalPool.toDouble()).roundToInt()
+                        val wRef = betRef.collection("wagers").document(w.id)
+                        transaction.update(wRef, mapOf("paidOut" to true, "payoutAmount" to payout))
+                        val mSnap = memberDocs[w.userId]
+                        if (mSnap != null && mSnap.exists()) {
+                            val currentCoins = mSnap.getLong("coins")?.toInt() ?: 0
+                            val currentWins = mSnap.getLong("wins")?.toInt() ?: 0
+                            transaction.update(
+                                mSnap.reference,
+                                mapOf("coins" to currentCoins + payout, "wins" to currentWins + 1)
+                            )
+                        }
+                    }
+                } else {
+                    for (w in wagers) {
+                        val wRef = betRef.collection("wagers").document(w.id)
+                        transaction.update(wRef, mapOf("paidOut" to true, "payoutAmount" to w.amount))
+                        val mSnap = memberDocs[w.userId]
+                        if (mSnap != null && mSnap.exists()) {
+                            val currentCoins = mSnap.getLong("coins")?.toInt() ?: 0
+                            transaction.update(mSnap.reference, "coins", currentCoins + w.amount)
+                        }
+                    }
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to resolve bet", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun cancelAndRefundBet(
+        roomId: String,
+        betId: String
+    ): Result<Unit> {
+        return try {
+            val roomRef = roomsCollection.document(roomId)
+            val betRef = roomRef.collection("bets").document(betId)
+            val wagersSnap = betRef.collection("wagers").get().await()
+            val wagers = wagersSnap.documents.mapNotNull { doc ->
+                doc.toObject(Wager::class.java)?.copy(id = doc.id)
+            }
+
+            db.runTransaction { transaction ->
+                val betSnapshot = transaction.get(betRef)
+                val bet = betSnapshot.toObject(Bet::class.java) ?: return@runTransaction
+                if (bet.status == "resolved") return@runTransaction
+
+                val memberDocs = wagers.associate { w ->
+                    w.userId to transaction.get(roomRef.collection("members").document(w.userId))
+                }
+
+                transaction.update(
+                    betRef,
+                    mapOf(
+                        "status" to "resolved",
+                        "outcome" to "cancelled",
+                        "outcomeLabel" to "Storniert (Erstattet)"
+                    )
+                )
+
+                for (w in wagers) {
+                    val wRef = betRef.collection("wagers").document(w.id)
+                    transaction.update(wRef, mapOf("paidOut" to true, "payoutAmount" to w.amount))
+                    val mSnap = memberDocs[w.userId]
+                    if (mSnap != null && mSnap.exists()) {
+                        val currentCoins = mSnap.getLong("coins")?.toInt() ?: 0
+                        transaction.update(mSnap.reference, "coins", currentCoins + w.amount)
+                    }
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to cancel and refund bet", e)
+            Result.failure(e)
+        }
+    }
+}

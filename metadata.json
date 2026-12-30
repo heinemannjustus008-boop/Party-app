@@ -1,0 +1,6 @@
+{
+  "name": "PartyBingo & Bet",
+  "description": "Bingo and private prediction markets for playing with friends",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
