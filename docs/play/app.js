@@ -1677,7 +1677,24 @@ function renderAuthScreen() {
   `;
 }
 
+function renderCompactGroupRowHtml(r) {
+  const g = Math.max(2, Math.min(5, Number(r.gridSize || 3)));
+  return `
+    <button class="compact-group-row" data-open-room="${esc(r.id)}" data-open-tab="overview">
+      <span class="status-dot"></span>
+      <div style="flex:1;min-width:0;text-align:left">
+        <div class="compact-group-title">${esc(r.name)}</div>
+        <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+          Runde ${Math.max(1, Number(r.roundNumber || 1))} • ${g}×${g} Bingo • ${(r.memberUids || []).length} Spieler
+        </div>
+      </div>
+      <span style="color:var(--text-sec);font-weight:800">→</span>
+    </button>
+  `;
+}
+
 function renderGroupCardHtml(r) {
+  const g = Math.max(2, Math.min(5, Number(r.gridSize || 3)));
   return `
     <div class="group-card">
       <div class="group-card-top">
@@ -1685,8 +1702,7 @@ function renderGroupCardHtml(r) {
           <div class="group-name">🟢 ${esc(r.name)}</div>
           <div class="group-meta">
             <span class="code-chip">#${esc(r.code)}</span>
-            <span class="code-chip" style="background:var(--mint-bg);color:var(--mint)">${Math.max(2, Math.min(5, Number(r.gridSize || 3)))}×${Math.max(2, Math.min(5, Number(r.gridSize || 3)))} Bingo</span>
-            <span>Runde ${Math.max(1, Number(r.roundNumber || 1))} • ${(r.memberUids || []).length} Spieler</span>
+            <span>• ${g}×${g} • ${(r.memberUids || []).length} Spieler</span>
           </div>
         </div>
         <div class="group-actions">
@@ -1696,7 +1712,6 @@ function renderGroupCardHtml(r) {
         </div>
       </div>
       <div class="group-open-row">
-        <button class="btn btn-soft-blue btn-sm" data-open-room="${esc(r.id)}" data-open-tab="overview">📊 Übersicht</button>
         <button class="btn btn-soft-mint btn-sm" data-open-room="${esc(r.id)}" data-open-tab="bingo">🎯 Bingo</button>
         <button class="btn btn-soft-orange btn-sm" data-open-room="${esc(r.id)}" data-open-tab="bets">📈 Wetten</button>
       </div>
@@ -1720,51 +1735,32 @@ function renderLobbyScreen() {
           <button class="btn btn-primary btn-sm" id="btn-new-group-empty">➕ Erste Gruppe erstellen</button>
         </div>
       `
-      : state.rooms.slice(0, 3).map(renderGroupCardHtml).join('');
+      : state.rooms.slice(0, 4).map(renderCompactGroupRowHtml).join('');
 
     content = `
       <div class="hero-card">
-        <div class="hero-pill">DEINE ÜBERSICHT</div>
-        <h1 class="hero-title">Alles für deinen Abend im Blick</h1>
+        <h1 class="hero-title" style="margin-bottom:14px">Bereit für deine Runde?</h1>
         <div class="hero-stat-grid">
-          <button class="hero-stat-box" data-lobby-tab="groups">
-            <div class="hero-stat-val" style="color:var(--mint)">${state.rooms.length}</div>
-            <div class="hero-stat-lbl">Aktive Gruppen</div>
+          <button class="hero-stat-box compact" data-lobby-tab="groups">
+            <span class="hero-stat-val" style="color:var(--mint)">${state.rooms.length}</span>
+            <span class="hero-stat-lbl">${state.rooms.length === 1 ? 'Gruppe' : 'Gruppen'}</span>
           </button>
-          <button class="hero-stat-box" data-lobby-tab="games">
-            <div class="hero-stat-val" style="color:var(--gold)">${totalSaved}</div>
-            <div class="hero-stat-lbl">Account-Ideen</div>
+          <button class="hero-stat-box compact" data-lobby-tab="games">
+            <span class="hero-stat-val" style="color:var(--gold)">${totalSaved}</span>
+            <span class="hero-stat-lbl">Ideen</span>
           </button>
         </div>
         <div class="quick-grid">
-          <button class="hero-mode-btn" id="btn-hero-bingo">
-            <div class="hero-mode-top">
-              <div class="hero-mode-ic" style="background:rgba(48,209,88,0.2);color:var(--mint)">🎯</div>
-              <span>→</span>
-            </div>
-            <div>
-              <div style="font-weight:800;font-size:1rem">Bingo</div>
-              <div style="font-size:0.75rem;color:rgba(255,255,255,0.72)">Größe &amp; Ideen</div>
-            </div>
-          </button>
-          <button class="hero-mode-btn" id="btn-hero-bets">
-            <div class="hero-mode-top">
-              <div class="hero-mode-ic" style="background:rgba(255,159,10,0.22);color:var(--orange)">📈</div>
-              <span>→</span>
-            </div>
-            <div>
-              <div style="font-weight:800;font-size:1rem">Wetten</div>
-              <div style="font-size:0.75rem;color:rgba(255,255,255,0.72)">Freunde-Markt</div>
-            </div>
-          </button>
+          <button class="btn btn-sm" data-lobby-tab="games" style="background:#ffffff;color:#111114">🎮 Spiel starten</button>
+          <button class="btn btn-sm" id="btn-open-join-modal" style="background:rgba(0,0,0,0.32);border:1px solid rgba(255,255,255,0.25);color:#ffffff"># Beitreten</button>
         </div>
       </div>
 
       <div class="section-header">
-        <span class="section-title">Aktive Gruppen</span>
-        <button style="color:var(--blue);font-weight:800;font-size:0.84rem" data-lobby-tab="groups">Alle (${state.rooms.length})</button>
+        <span class="section-title">Schnellzugriff</span>
+        ${state.rooms.length > 0 ? `<button style="color:var(--blue);font-weight:800;font-size:0.84rem" data-lobby-tab="groups">Verwalten</button>` : ''}
       </div>
-      <div class="stack-md">${previewGroups}</div>
+      <div class="stack-sm">${previewGroups}</div>
     `;
   } else if (state.lobbyTab === 'games') {
     const savedBingoHtml = state.savedBingoItems.map((idea) =>
@@ -1796,15 +1792,6 @@ function renderLobbyScreen() {
           <div class="muted">Ja/Nein oder eigene Antworten – tippt mit Spiel-Coins gegeneinander</div>
         </div>
         <span style="color:var(--orange);font-weight:800">→</span>
-      </button>
-
-      <button class="card" id="btn-open-join-modal" style="text-align:left;border-color:rgba(10,132,255,0.45);display:flex;align-items:center;gap:12px">
-        <span style="font-size:1.3rem;color:var(--blue)">#</span>
-        <div style="flex:1">
-          <div style="font-weight:800">Spiel per #Code beitreten</div>
-          <div class="muted">6-stelligen Code von Freunden eingeben</div>
-        </div>
-        <span style="color:var(--text-sec)">→</span>
       </button>
 
       <div class="card stack-md">
@@ -1913,103 +1900,65 @@ function renderRoomScreen() {
     const checkedCount = (myCard?.cells || []).filter((c) => c.checked).length;
     const isLocked = Boolean(myCard?.locked);
     const openBets = state.bets.filter((b) => b.status === 'open');
-    const resolvedBets = state.bets.filter((b) => b.status === 'resolved');
     const totalOpenPot = openBets.reduce((sum, b) => sum + resolvedBetOptions(b).reduce((s, o) => s + Number(o.totalCoins || 0), 0), 0);
     const sortedMembers = [...state.members].sort((a, b) =>
       (Number(b.bingos || 0) - Number(a.bingos || 0)) || (Number(b.coins || 0) - Number(a.coins || 0))
     );
+    const lockedCount = state.bingoCards.filter((c) => c.locked).length;
 
     tabHtml = `
-      <div class="hero-card">
-        <div class="row-between" style="margin-bottom:10px">
-          <div>
-            <div class="hero-pill" style="margin-bottom:6px">GRUPPEN-ÜBERSICHT</div>
-            <h1 class="hero-title" style="margin:0">${esc(room.name)}</h1>
-          </div>
-          <span class="hero-pill" style="margin:0">Runde ${roundNum}</span>
-        </div>
-        <div class="hero-stat-grid cols-3" style="margin-top:12px">
-          <div class="hero-stat-box" style="text-align:center">
-            <div class="hero-stat-val">${playerCount}</div>
-            <div class="hero-stat-lbl">Spieler</div>
-          </div>
-          <div class="hero-stat-box" style="text-align:center">
-            <div class="hero-stat-val" style="color:var(--gold)">${openBets.length}</div>
-            <div class="hero-stat-lbl">Offene Wetten</div>
-          </div>
-          <div class="hero-stat-box" style="text-align:center">
-            <div class="hero-stat-val" style="color:var(--mint)">${myCoins}</div>
-            <div class="hero-stat-lbl">Deine Coins</div>
-          </div>
-        </div>
-        <div class="quick-grid">
-          <button class="btn btn-sm" id="btn-ov-copy-code" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.22);color:#fff">📋 #${esc(room.code)}</button>
-          <button class="btn btn-sm" id="btn-ov-share" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.22);color:#fff">📤 Einladen</button>
-        </div>
-      </div>
-
       <div class="card stack-md" style="border-color:rgba(48,209,88,0.35)">
         <div class="row-between">
-          <div>
+          <div style="min-width:0;flex:1" data-room-tab="bingo">
             <strong style="font-size:1.05rem">🎯 Bingo</strong>
-            <div class="muted">${n}×${n} Board • ${checkedCount}/${totalCells} abgehakt • ${(room.customPool || []).length} Pool-Ideen</div>
+            <div class="muted">${n}×${n} • ${checkedCount}/${totalCells} abgehakt</div>
           </div>
-          <span class="code-chip" style="background:${isLocked ? 'var(--mint-bg)' : 'var(--blue-bg)'};color:${isLocked ? 'var(--mint)' : 'var(--blue)'}">
+          <span class="code-chip" style="white-space:nowrap;flex-shrink:0;background:${isLocked ? 'var(--mint-bg)' : 'var(--blue-bg)'};color:${isLocked ? 'var(--mint)' : 'var(--blue)'}">
             ${isLocked ? 'Abgegeben' : `${filledCount}/${totalCells}`}
           </span>
         </div>
-        <div style="display:grid;grid-template-columns:1.3fr 0.85fr 0.85fr;gap:8px">
-          <button class="btn btn-mint btn-sm" data-room-tab="bingo">▶ Bingo öffnen</button>
+        <div style="display:grid;grid-template-columns:1.25fr 0.9fr 0.85fr;gap:8px">
+          <button class="btn btn-mint btn-sm" data-room-tab="bingo">▶ Spielen</button>
           <button class="btn btn-soft-gold btn-sm" data-open-reveal>Reveal</button>
           <button class="btn btn-soft-blue btn-sm" data-open-new-round>Neu</button>
         </div>
       </div>
 
       <div class="card stack-md" style="border-color:rgba(10,132,255,0.35)">
-        <div>
-          <strong style="font-size:1.05rem">📈 Freunde-Wetten</strong>
-          <div class="muted">${openBets.length} offen • ${resolvedBets.length} beendet • Pot ${totalOpenPot} Coins</div>
+        <div class="row-between">
+          <div style="min-width:0;flex:1" data-room-tab="bets">
+            <strong style="font-size:1.05rem">📈 Freunde-Wetten</strong>
+            <div class="muted">${openBets.length === 0 ? 'Noch keine offene Wette' : `${openBets.length} offen • Pot ${totalOpenPot} Coins`}</div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-ov-new-bet" style="flex-shrink:0">➕ Wette</button>
         </div>
-        ${openBets.length === 0
-          ? `<div class="muted">Noch keine offene Wette in dieser Gruppe.</div>`
-          : `<div class="stack-sm">${openBets.slice(0, 2).map((b) => {
-              const pot = resolvedBetOptions(b).reduce((s, o) => s + Number(o.totalCoins || 0), 0);
-              return `
-                <button class="card" data-room-tab="bets" style="text-align:left;background:var(--bg);padding:11px 13px;border-radius:14px">
-                  <div style="font-weight:700;font-size:0.9rem">${esc(b.question)}</div>
-                  <div class="muted" style="font-size:0.76rem">Pot: ${pot} Coins • ${resolvedBetOptions(b).map((o) => esc(o.label)).join(' / ')}</div>
-                </button>
-              `;
-            }).join('')}</div>`
-        }
-        <div class="quick-grid">
-          <button class="btn btn-primary btn-sm" data-room-tab="bets">Alle Wetten (${state.bets.length})</button>
-          <button class="btn btn-soft-blue btn-sm" id="btn-ov-new-bet">➕ Neue Wette</button>
-        </div>
+        ${openBets.length > 0 ? `<div class="stack-sm">${openBets.slice(0, 2).map((b) => {
+          const pot = resolvedBetOptions(b).reduce((s, o) => s + Number(o.totalCoins || 0), 0);
+          return `
+            <button class="card" data-room-tab="bets" style="text-align:left;background:var(--bg);padding:11px 13px;border-radius:14px">
+              <div style="font-weight:700;font-size:0.9rem">${esc(b.question)}</div>
+              <div class="muted" style="font-size:0.76rem">Pot: ${pot} Coins • ${resolvedBetOptions(b).map((o) => esc(o.label)).join(' / ')}</div>
+            </button>
+          `;
+        }).join('')}</div>` : ''}
       </div>
 
-      <div class="card stack-sm" style="border-color:rgba(255,214,10,0.3)">
+      <div class="card stack-md">
         <div class="row-between">
-          <strong style="font-size:1.05rem">🏆 Spieler &amp; Rangliste</strong>
-          <button style="color:var(--gold);font-weight:800;font-size:0.84rem" data-room-tab="top">Alle</button>
+          <div>
+            <strong style="font-size:1.05rem">👥 Mitglieder</strong>
+            <div class="muted">${lockedCount}/${Math.max(1, sortedMembers.length)} Boards abgegeben</div>
+          </div>
+          <button style="color:var(--gold);font-weight:800;font-size:0.84rem;white-space:nowrap" data-room-tab="top">Rangliste</button>
         </div>
-        ${sortedMembers.slice(0, 5).map((m, idx) => {
-          const card = state.bingoCards.find((c) => c.userId === (m.uid || m.id));
-          const isMe = (m.uid || m.id) === state.user?.uid;
-          return `
-            <div class="row-between" style="background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:10px 12px">
-              <div style="display:flex;align-items:center;gap:8px;min-width:0">
-                <strong style="color:${idx === 0 ? 'var(--gold)' : 'var(--text-sec)'}">#${idx + 1}</strong>
-                <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name || 'Spieler')}${isMe ? ' (Du)' : ''}</strong>
-                ${card?.locked ? '<span title="Abgegeben">🔒</span>' : ''}
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:0.82rem">
-                ${Number(m.bingos || 0) > 0 ? `<span style="color:var(--mint);font-weight:800">${m.bingos}× Bingo</span>` : ''}
-                <strong style="color:var(--gold)">${Number(m.coins || 0)} 🪙</strong>
-              </div>
-            </div>
-          `;
-        }).join('')}
+        <div class="chip-wrap">
+          ${sortedMembers.map((m) => {
+            const card = state.bingoCards.find((c) => c.userId === (m.uid || m.id));
+            const isMe = (m.uid || m.id) === state.user?.uid;
+            return `<span class="idea-chip ${card?.locked ? 'mint' : isMe ? 'blue' : ''}">${esc(m.name || 'Spieler')}${isMe ? ' (Du)' : ''}${card?.locked ? ' 🔒' : ''}</span>`;
+          }).join('')}
+        </div>
+        <button class="btn btn-soft btn-sm btn-block" id="btn-ov-share">📤 Freunde einladen (#${esc(room.code)})</button>
       </div>
     `;
   } else if (state.roomTab === 'bingo') {

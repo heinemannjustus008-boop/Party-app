@@ -336,15 +336,21 @@ button {
   text-align: left;
   color: #ffffff;
 }
+.hero-stat-box.compact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+}
 .hero-stat-val {
   font-size: 1.25rem;
   font-weight: 800;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .hero-stat-lbl {
-  font-size: 0.72rem;
-  color: rgba(255, 255, 255, 0.78);
-  margin-top: 2px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
 }
 .hero-mode-btn {
   background: rgba(13, 14, 20, 0.82);
@@ -549,9 +555,34 @@ button {
   display: flex;
   gap: 8px;
 }
+.compact-group-row {
+  width: 100%;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.compact-group-row:active { transform: scale(0.985); }
+.compact-group-title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--mint);
+  flex-shrink: 0;
+}
 .group-open-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 .nav-item.active.accent-orange { color: var(--orange); background: rgba(255, 159, 10, 0.16); }

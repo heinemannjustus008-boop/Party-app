@@ -185,13 +185,13 @@ fun LobbyScreen(
 
             when (selectedLobbyTab) {
                 // =============================================================
-                // TAB 0 (LEFT): ÜBERSICHT
+                // TAB 0 (LEFT): ÜBERSICHT (Compact, calm, zero duplication)
                 // =============================================================
                 0 -> {
-                    // Hero Overview Card
+                    // Compact Glossy Hero Card (Stats + Join/Create — games live in Spiele tab)
                     item {
                         Surface(
-                            shape = RoundedCornerShape(28.dp),
+                            shape = RoundedCornerShape(26.dp),
                             color = Color.Transparent,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                             modifier = Modifier.fillMaxWidth()
@@ -206,41 +206,19 @@ fun LobbyScreen(
                                     )
                                     .drawBehind {
                                         drawCircle(
-                                            color = Color.White.copy(alpha = 0.16f),
-                                            radius = size.width * 0.36f,
+                                            color = Color.White.copy(alpha = 0.14f),
+                                            radius = size.width * 0.34f,
                                             center = Offset(size.width * 0.94f, size.height * 0.08f)
                                         )
-                                        drawCircle(
-                                            color = SkyCyan.copy(alpha = 0.22f),
-                                            radius = size.width * 0.26f,
-                                            center = Offset(size.width * 0.06f, size.height * 0.95f)
-                                        )
                                     }
-                                    .padding(20.dp)
+                                    .padding(18.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.28f),
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
-                                    ) {
-                                        Text(
-                                            text = "DEINE ÜBERSICHT",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = MonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            letterSpacing = 1.sp,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                        )
-                                    }
-
                                     Text(
-                                        text = "Alles für deinen Abend im Blick",
-                                        style = MaterialTheme.typography.headlineMedium,
+                                        text = "Bereit für deine Runde?",
+                                        style = MaterialTheme.typography.headlineSmall,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
-                                        lineHeight = 32.sp
+                                        color = Color.White
                                     )
 
                                     Row(
@@ -250,13 +228,14 @@ fun LobbyScreen(
                                         Surface(
                                             onClick = { selectedLobbyTab = 2 },
                                             shape = RoundedCornerShape(16.dp),
-                                            color = Color.Black.copy(alpha = 0.3f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                                            color = Color.Black.copy(alpha = 0.28f),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Column(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 Text(
                                                     text = "${userRooms.size}",
@@ -265,19 +244,26 @@ fun LobbyScreen(
                                                     fontWeight = FontWeight.ExtraBold,
                                                     color = NeonMint
                                                 )
-                                                Text("Aktive Gruppen", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+                                                Text(
+                                                    text = if (userRooms.size == 1) "Gruppe" else "Gruppen",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color.White.copy(alpha = 0.88f),
+                                                    maxLines = 1
+                                                )
                                             }
                                         }
                                         Surface(
                                             onClick = { selectedLobbyTab = 1 },
                                             shape = RoundedCornerShape(16.dp),
-                                            color = Color.Black.copy(alpha = 0.3f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                                            color = Color.Black.copy(alpha = 0.28f),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Column(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 Text(
                                                     text = "$totalSavedIdeas",
@@ -286,7 +272,13 @@ fun LobbyScreen(
                                                     fontWeight = FontWeight.ExtraBold,
                                                     color = SolarGold
                                                 )
-                                                Text("Account-Ideen", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+                                                Text(
+                                                    text = "Ideen",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color.White.copy(alpha = 0.88f),
+                                                    maxLines = 1
+                                                )
                                             }
                                         }
                                     }
@@ -295,33 +287,52 @@ fun LobbyScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        HeroModeButton(
-                                            title = "Bingo",
-                                            subtitle = "Größe & Ideen",
-                                            icon = Icons.Default.GridOn,
-                                            accent = NeonMint,
-                                            onClick = onStartQuickBingo,
+                                        Surface(
+                                            onClick = { selectedLobbyTab = 1 },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = Color.White,
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .testTag("start_quick_bingo_card")
-                                        )
-                                        HeroModeButton(
-                                            title = "Wetten",
-                                            subtitle = "Freunde-Markt",
-                                            icon = Icons.Default.TrendingUp,
-                                            accent = SunsetOrange,
-                                            onClick = onStartQuickBets,
+                                                .height(48.dp)
+                                                .testTag("overview_start_game_btn")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxSize(),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Default.SportsEsports, contentDescription = null, tint = Color(0xFF111114), modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Spiel starten", fontWeight = FontWeight.ExtraBold, color = Color(0xFF111114), maxLines = 1)
+                                            }
+                                        }
+                                        Surface(
+                                            onClick = { showJoinDialog = true },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = Color.Black.copy(alpha = 0.32f),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .testTag("start_quick_bets_card")
-                                        )
+                                                .height(48.dp)
+                                                .testTag("join_room_fab")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxSize(),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Default.Tag, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("Beitreten", fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Active Groups Preview in Overview
+                    // Compact "Deine aktiven Gruppen" list (tap to jump straight in — full management lives in Gruppen tab)
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -329,13 +340,15 @@ fun LobbyScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Aktive Gruppen",
-                                style = MaterialTheme.typography.titleLarge,
+                                text = "Schnellzugriff",
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = TextPrimary
                             )
-                            TextButton(onClick = { selectedLobbyTab = 2 }) {
-                                Text("Alle (${userRooms.size})", color = ElectricViolet, fontWeight = FontWeight.Bold)
+                            if (userRooms.isNotEmpty()) {
+                                TextButton(onClick = { selectedLobbyTab = 2 }) {
+                                    Text("Verwalten", color = ElectricViolet, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -345,28 +358,10 @@ fun LobbyScreen(
                             EmptyGroupsCard(onCreateGroupClick = { showCreateGroupDialog = true })
                         }
                     } else {
-                        items(userRooms.take(3), key = { "ov_${it.id}" }) { room ->
-                            FriendGroupCard(
+                        items(userRooms.take(4), key = { "ov_${it.id}" }) { room ->
+                            CompactGroupRow(
                                 room = room,
-                                onOpenRoom = { tab -> onRoomSelected(room, tab) },
-                                onRequestRename = {
-                                    groupToRename = room
-                                    renameInput = room.name
-                                },
-                                onCopyCode = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Gruppen-Code", room.code))
-                                    Toast.makeText(context, "Code ${room.code} kopiert!", Toast.LENGTH_SHORT).show()
-                                },
-                                onShareInvite = {
-                                    val shareText = "Komm in unsere Gruppe \"${room.name}\" bei PartyBingo & Bet! Gib einfach den Code #${room.code} ein."
-                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                        putExtra(Intent.EXTRA_TEXT, shareText)
-                                        type = "text/plain"
-                                    }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Freunde einladen"))
-                                },
-                                onRequestExit = { groupToConfirmExit = room }
+                                onClick = { onRoomSelected(room, 0) }
                             )
                         }
                     }
@@ -441,7 +436,7 @@ fun LobbyScreen(
                             border = BorderStroke(1.2.dp, SunsetOrange.copy(alpha = 0.55f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("games_tab_bets_card")
+                                .testTag("start_quick_bets_card")
                         ) {
                             Row(
                                 modifier = Modifier
@@ -468,34 +463,6 @@ fun LobbyScreen(
                                     )
                                 }
                                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = SunsetOrange)
-                            }
-                        }
-                    }
-
-                    // Join by Code quick action
-                    item {
-                        Surface(
-                            onClick = { showJoinDialog = true },
-                            shape = RoundedCornerShape(20.dp),
-                            color = ObsidianCard,
-                            border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("join_room_fab")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(Icons.Default.Tag, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(24.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Spiel per #Code beitreten", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = TextPrimary)
-                                    Text("6-stelligen Code von Freunden eingeben", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                                }
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1056,6 +1023,60 @@ private fun HeroModeButton(
 }
 
 @Composable
+private fun CompactGroupRow(
+    room: Room,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = ObsidianCard,
+        border = BorderStroke(1.dp, ObsidianBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("compact_room_row_${room.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(NeonMint)
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = room.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Runde ${room.roundNumber.coerceAtLeast(1)} • ${room.gridSize}×${room.gridSize} Bingo • ${room.memberUids.size} Spieler",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Gruppe öffnen",
+                tint = TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun FriendGroupCard(
     room: Room,
     onOpenRoom: (initialTab: Int) -> Unit,
@@ -1067,20 +1088,20 @@ private fun FriendGroupCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(22.dp))
             .clickable { onOpenRoom(0) }
             .testTag("room_card_${room.id}"),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         color = ObsidianCard,
         border = BorderStroke(1.dp, ObsidianBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Row: Group Name + Unmistakable Direct Edit, Share & Delete Buttons!
+            // Top Row: Group Name + Clean Edit/Share/Delete actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1097,14 +1118,38 @@ private fun FriendGroupCard(
                             .clip(CircleShape)
                             .background(NeonMint)
                     )
-                    Text(
-                        text = room.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = room.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "#${room.code}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = ElectricViolet,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onCopyCode() }
+                            )
+                            Text(
+                                text = "• ${room.gridSize}×${room.gridSize} • ${room.memberUids.size} Spieler",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1116,7 +1161,7 @@ private fun FriendGroupCard(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Gruppenname bearbeiten",
                             tint = ElectricViolet,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     IconButton(
@@ -1127,7 +1172,7 @@ private fun FriendGroupCard(
                             imageVector = Icons.Default.Share,
                             contentDescription = "Freunde einladen",
                             tint = NeonMint,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     IconButton(
@@ -1138,57 +1183,13 @@ private fun FriendGroupCard(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Gruppe löschen oder verlassen",
                             tint = CoralRed,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
             }
 
-            // Metadata Pills Row (Code tappable to copy!)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    onClick = onCopyCode,
-                    shape = RoundedCornerShape(8.dp),
-                    color = ElectricVioletContainer
-                ) {
-                    Text(
-                        text = "#${room.code}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = MonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = ElectricViolet,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = NeonMintContainer
-                ) {
-                    Text(
-                        text = "${room.gridSize}×${room.gridSize} Bingo",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = NeonMint,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = ObsidianCardElevated
-                ) {
-                    Text(
-                        text = "${room.memberUids.size} Spieler",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            // Direct Quick-Jump Pills (0 = Übersicht, 1 = Bingo, 2 = Wetten)
+            // Two crisp direct shortcuts (tapping the card itself opens Übersicht)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1196,34 +1197,8 @@ private fun FriendGroupCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    onClick = { onOpenRoom(0) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = ElectricVioletContainer,
-                    border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(Icons.Default.Dashboard, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Übersicht",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ElectricViolet,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                Surface(
                     onClick = { onOpenRoom(1) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = NeonMintContainer,
                     border = BorderStroke(1.dp, NeonMint.copy(alpha = 0.35f)),
                     modifier = Modifier
@@ -1236,19 +1211,21 @@ private fun FriendGroupCard(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(Icons.Default.GridOn, contentDescription = null, tint = NeonMint, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Bingo",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = NeonMint
+                            color = NeonMint,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
                 Surface(
                     onClick = { onOpenRoom(2) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = SunsetOrange.copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, SunsetOrange.copy(alpha = 0.35f)),
                     modifier = Modifier
@@ -1261,12 +1238,14 @@ private fun FriendGroupCard(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(Icons.Default.TrendingUp, contentDescription = null, tint = SunsetOrange, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Wetten",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = SunsetOrange
+                            color = SunsetOrange,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
