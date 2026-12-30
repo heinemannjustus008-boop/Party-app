@@ -50,6 +50,7 @@ const state = {
   user: null,
   nickname: localStorage.getItem('pb_nickname') || '',
   installBannerDismissed: localStorage.getItem('pb_install_dismissed') === '1',
+  deferredInstallPrompt: null,
 
   // Navigation
   screen: 'lobby', // 'lobby' | 'room'
@@ -1298,14 +1299,40 @@ function getMyCoins() {
   return Number(me?.coins ?? state.activeRoom?.startingCoins ?? 1000);
 }
 
-// ---------- Main UI Rendering ----------
+function isStandaloneApp() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
 function renderInstallBanner() {
-  if (!isIosSafariBrowser() || state.installBannerDismissed) return '';
+  if (isStandaloneApp() || state.installBannerDismissed) return '';
+  if (state.deferredInstallPrompt) {
+    return `
+      <div class="install-banner">
+        <div style="font-size:1.35rem">📲</div>
+        <div style="flex:1">
+          <strong>Als App installieren:</strong> Starte PartyBingo direkt vom Startbildschirm im Vollbild!
+        </div>
+        <button class="btn btn-mint btn-sm" id="btn-trigger-pwa-install" style="min-height:36px;padding:6px 12px">Installieren</button>
+        <button class="close-x" id="dismiss-install" aria-label="Schließen">✕</button>
+      </div>
+    `;
+  }
+  if (isIosSafariBrowser()) {
+    return `
+      <div class="install-banner">
+        <div style="font-size:1.35rem">📲</div>
+        <div style="flex:1">
+          <strong>Auf iPhone installieren:</strong> Tippe unten in Safari auf <strong>Teilen ↑</strong> → <strong>„Zum Home-Bildschirm“</strong>.
+        </div>
+        <button class="close-x" id="dismiss-install" aria-label="Schließen">✕</button>
+      </div>
+    `;
+  }
   return `
     <div class="install-banner">
       <div style="font-size:1.35rem">📲</div>
       <div style="flex:1">
-        <strong>Als iPhone-App speichern:</strong> Tippe unten in Safari auf <strong>Teilen ↑</strong> und dann auf <strong>„Zum Home-Bildschirm“</strong>.
+        <strong>Als App installieren:</strong> Öffne das Browser-Menü (<strong>⋮</strong> oder <strong>Teilen ↑</strong>) → <strong>„App installieren“</strong> / <strong>„Zum Startbildschirm“</strong>.
       </div>
       <button class="close-x" id="dismiss-install" aria-label="Schließen">✕</button>
     </div>
@@ -1671,6 +1698,18 @@ function bindScreenEvents() {
     render();
   });
 
+  document.getElementById('btn-trigger-pwa-install')?.addEventListener('click', async () => {
+    const promptEvent = state.deferredInstallPrompt;
+    if (!promptEvent) return;
+    promptEvent.prompt();
+    const { outcome } = await promptEvent.userChoice.catch(() => ({ outcome: 'dismissed' }));
+    if (outcome === 'accepted') {
+      showToast('PartyBingo & Bet wird auf deinem Homescreen installiert!', 'mint');
+    }
+    state.deferredInstallPrompt = null;
+    render();
+  });
+
   document.getElementById('btn-google-signin')?.addEventListener('click', handleGoogleSignIn);
 
   // Lobby events
@@ -1806,6 +1845,17 @@ function bindScreenEvents() {
 }
 
 // ---------- Boot ----------
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  state.deferredInstallPrompt = e;
+  render();
+});
+
+window.addEventListener('appinstalled', () => {
+  state.deferredInstallPrompt = null;
+  render();
+});
+
 getRedirectResult(auth).catch((err) => {
   if (err?.code === 'auth/unauthorized-domain') {
     showToast(`Domain "${location.hostname}" in Firebase Auth freischalten.`, 'red');
