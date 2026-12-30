@@ -30,6 +30,7 @@ import com.example.ui.theme.*
 @Composable
 fun QuickBetsSetupScreen(
     existingGroups: List<Room>,
+    savedBetQuestions: List<String> = emptyList(),
     preselectedGroupId: String? = null,
     isCreating: Boolean,
     isAiLoading: Boolean,
@@ -287,6 +288,26 @@ fun QuickBetsSetupScreen(
                                 .fillMaxWidth()
                                 .testTag("quick_bet_question_input")
                         )
+
+                        if (savedBetQuestions.isNotEmpty()) {
+                            Text(
+                                text = "Deine gespeicherten Wettfragen (Account):",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ElectricViolet
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                savedBetQuestions.take(8).forEach { savedQ ->
+                                    SuggestionChip(
+                                        onClick = { questionInput = savedQ },
+                                        label = { Text(savedQ, maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),

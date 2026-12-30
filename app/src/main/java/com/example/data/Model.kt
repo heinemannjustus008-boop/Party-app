@@ -19,6 +19,14 @@ data class Member(
 
 @Keep
 @IgnoreExtraProperties
+data class UserSavedIdeas(
+    @DocumentId val id: String = "",
+    val savedBingoItems: List<String> = emptyList(),
+    val savedBetQuestions: List<String> = emptyList()
+)
+
+@Keep
+@IgnoreExtraProperties
 data class Room(
     @DocumentId val id: String = "",
     val name: String = "",
@@ -60,7 +68,8 @@ data class BingoCard(
     val gridSize: Int = 3,
     val cells: List<BingoCell> = emptyList(),
     val hasBingo: Boolean = false,
-    val bingoLineCount: Int = 0
+    val bingoLineCount: Int = 0,
+    val locked: Boolean = false
 )
 
 @Keep

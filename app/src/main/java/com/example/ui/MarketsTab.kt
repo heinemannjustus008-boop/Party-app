@@ -40,6 +40,7 @@ fun MarketsTab(
     roomCreatorId: String,
     userCoins: Int,
     bets: List<Bet>,
+    savedBetQuestions: List<String> = emptyList(),
     userWagers: Map<String, Wager>,
     allWagersByBet: Map<String, List<Wager>>,
     isAiLoading: Boolean,
@@ -274,6 +275,26 @@ fun MarketsTab(
                             .fillMaxWidth()
                             .testTag("new_bet_question_input")
                     )
+
+                    if (savedBetQuestions.isNotEmpty()) {
+                        Text(
+                            text = "Aus deinem Account (gespeichert):",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = ElectricViolet
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            savedBetQuestions.take(6).forEach { savedQ ->
+                                SuggestionChip(
+                                    onClick = { question = savedQ },
+                                    label = { Text(savedQ, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                )
+                            }
+                        }
+                    }
 
                     Text("Kategorie", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                     FlowRow(

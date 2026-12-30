@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -19,6 +20,89 @@ class PartyRepository(context: Context) {
     )
 
     private val roomsCollection = db.collection("rooms")
+    private val usersCollection = db.collection("users")
+
+    fun observeUserSavedIdeas(userId: String): Flow<UserSavedIdeas> = callbackFlow {
+        if (userId.isBlank()) {
+            trySend(UserSavedIdeas())
+            close()
+            return@callbackFlow
+        }
+        val listener = usersCollection.document(userId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w("PartyRepository", "Failed to observe user saved ideas", error)
+                    trySend(UserSavedIdeas(id = userId))
+                    return@addSnapshotListener
+                }
+                val ideas = snapshot?.toObject(UserSavedIdeas::class.java)?.copy(id = snapshot.id)
+                    ?: UserSavedIdeas(id = userId)
+                trySend(ideas)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun saveUserBingoIdeas(userId: String, items: List<String>) {
+        if (userId.isBlank()) return
+        val cleaned = items.map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("⭐") }
+            .distinct()
+        if (cleaned.isEmpty()) return
+        try {
+            val docRef = usersCollection.document(userId)
+            val snap = docRef.get().await()
+            val existing = snap.toObject(UserSavedIdeas::class.java)?.savedBingoItems ?: emptyList()
+            val merged = (cleaned + existing).distinct().take(60)
+            docRef.set(mapOf("savedBingoItems" to merged), SetOptions.merge()).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PartyRepository", "Could not save user bingo ideas", e)
+        }
+    }
+
+    suspend fun removeUserBingoIdea(userId: String, item: String) {
+        if (userId.isBlank() || item.isBlank()) return
+        try {
+            usersCollection.document(userId)
+                .set(mapOf("savedBingoItems" to FieldValue.arrayRemove(item)), SetOptions.merge())
+                .await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PartyRepository", "Could not remove user bingo idea", e)
+        }
+    }
+
+    suspend fun saveUserBetQuestions(userId: String, questions: List<String>) {
+        if (userId.isBlank()) return
+        val cleaned = questions.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleaned.isEmpty()) return
+        try {
+            val docRef = usersCollection.document(userId)
+            val snap = docRef.get().await()
+            val existing = snap.toObject(UserSavedIdeas::class.java)?.savedBetQuestions ?: emptyList()
+            val merged = (cleaned + existing).distinct().take(50)
+            docRef.set(mapOf("savedBetQuestions" to merged), SetOptions.merge()).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PartyRepository", "Could not save user bet questions", e)
+        }
+    }
+
+    suspend fun removeUserBetQuestion(userId: String, question: String) {
+        if (userId.isBlank() || question.isBlank()) return
+        try {
+            usersCollection.document(userId)
+                .set(mapOf("savedBetQuestions" to FieldValue.arrayRemove(question)), SetOptions.merge())
+                .await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PartyRepository", "Could not remove user bet question", e)
+        }
+    }
 
     fun observeUserRooms(userId: String): Flow<List<Room>> = callbackFlow {
         if (userId.isBlank()) {
@@ -47,11 +131,12 @@ class PartyRepository(context: Context) {
         items: List<String>,
         userId: String,
         userName: String,
-        startingCoins: Int = 1000
+        startingCoins: Int = 1000,
+        preferredGridSize: Int? = null
     ): Result<String> {
         return try {
             val cleanedPool = items.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-            val fitted = SmartBoardBuilder.buildAutoFittedBoard(cleanedPool)
+            val fitted = SmartBoardBuilder.buildAutoFittedBoard(cleanedPool, preferredGridSize)
             val code = (100000..999999).random().toString()
             val finalName = roomName.trim().ifBlank { "Bingo-Runde" }
 
@@ -352,7 +437,8 @@ class PartyRepository(context: Context) {
                                 gridSize = fitted.gridSize,
                                 cells = fitted.cells,
                                 hasBingo = false,
-                                bingoLineCount = 0
+                                bingoLineCount = 0,
+                                locked = false
                             )
                         } else {
                             // Uncheck all cells cleanly so everyone can replay or edit
@@ -366,7 +452,8 @@ class PartyRepository(context: Context) {
                             existing.copy(
                                 cells = resetCells,
                                 hasBingo = false,
-                                bingoLineCount = 0
+                                bingoLineCount = 0,
+                                locked = false
                             )
                         }
                     }
@@ -379,7 +466,8 @@ class PartyRepository(context: Context) {
                             gridSize = defaultGrid,
                             cells = emptyCells,
                             hasBingo = false,
-                            bingoLineCount = 0
+                            bingoLineCount = 0,
+                            locked = false
                         )
                     }
                 }
@@ -688,6 +776,63 @@ class PartyRepository(context: Context) {
         }
     }
 
+    suspend fun lockBingoCard(roomId: String, userId: String): Result<Unit> {
+        return try {
+            val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(userId)
+            cardRef.update("locked", true).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to lock bingo card", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resizeBingoCard(
+        roomId: String,
+        userId: String,
+        newGridSize: Int
+    ): Result<Unit> {
+        val safeGrid = newGridSize.coerceIn(2, 5)
+        return try {
+            val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(userId)
+            db.runTransaction { transaction ->
+                val snapshot = transaction.get(cardRef)
+                val card = snapshot.toObject(BingoCard::class.java) ?: return@runTransaction
+                if (card.locked) {
+                    throw IllegalStateException("Board ist bereits abgegeben!")
+                }
+                val totalCells = safeGrid * safeGrid
+                val existingCells = card.cells
+                val resizedCells = (0 until totalCells).map { idx ->
+                    val old = existingCells.getOrNull(idx)
+                    if (old != null) {
+                        old.copy(id = "cell_$idx")
+                    } else {
+                        BingoCell(id = "cell_$idx", text = "", checked = false)
+                    }
+                }
+                val lineCount = countBingoLines(resizedCells, safeGrid)
+                transaction.update(
+                    cardRef,
+                    mapOf(
+                        "gridSize" to safeGrid,
+                        "cells" to resizedCells,
+                        "hasBingo" to (lineCount > 0),
+                        "bingoLineCount" to lineCount
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("PartyRepository", "Failed to resize bingo card", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateBingoCellText(
         roomId: String,
         cardId: String,
@@ -699,6 +844,9 @@ class PartyRepository(context: Context) {
             db.runTransaction { transaction ->
                 val snapshot = transaction.get(cardRef)
                 val card = snapshot.toObject(BingoCard::class.java) ?: return@runTransaction
+                if (card.locked) {
+                    throw IllegalStateException("Board ist bereits abgeschickt und gesperrt!")
+                }
                 val mutableCells = card.cells.toMutableList()
                 if (cellIndex in mutableCells.indices) {
                     val old = mutableCells[cellIndex]
@@ -733,10 +881,16 @@ class PartyRepository(context: Context) {
         userId: String,
         userName: String,
         prompts: List<String>,
-        alsoAddToPool: Boolean = true
+        alsoAddToPool: Boolean = true,
+        preferredGridSize: Int? = null
     ): Result<Unit> {
         return try {
-            val fitted = SmartBoardBuilder.buildAutoFittedBoard(prompts)
+            val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(userId)
+            val existingCard = cardRef.get().await().toObject(BingoCard::class.java)
+            if (existingCard?.locked == true) {
+                return Result.failure(IllegalStateException("Board ist bereits abgeschickt und gesperrt!"))
+            }
+            val fitted = SmartBoardBuilder.buildAutoFittedBoard(prompts, preferredGridSize)
             val card = BingoCard(
                 roomId = roomId,
                 userId = userId,
@@ -744,7 +898,8 @@ class PartyRepository(context: Context) {
                 gridSize = fitted.gridSize,
                 cells = fitted.cells,
                 hasBingo = false,
-                bingoLineCount = 0
+                bingoLineCount = 0,
+                locked = false
             )
             roomsCollection.document(roomId)
                 .collection("bingo_cards")
@@ -779,6 +934,11 @@ class PartyRepository(context: Context) {
         alsoAddToPool: Boolean = false
     ): Result<Unit> {
         return try {
+            val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(userId)
+            val existingCard = cardRef.get().await().toObject(BingoCard::class.java)
+            if (existingCard?.locked == true) {
+                return Result.failure(IllegalStateException("Board ist bereits abgeschickt und gesperrt!"))
+            }
             val safeGrid = gridSize.coerceIn(2, 5)
             val totalCells = safeGrid * safeGrid
             val cells = (0 until totalCells).map { index ->
@@ -795,13 +955,10 @@ class PartyRepository(context: Context) {
                 gridSize = safeGrid,
                 cells = cells,
                 hasBingo = false,
-                bingoLineCount = 0
+                bingoLineCount = 0,
+                locked = false
             )
-            roomsCollection.document(roomId)
-                .collection("bingo_cards")
-                .document(userId)
-                .set(card)
-                .await()
+            cardRef.set(card).await()
 
             val memberRef = roomsCollection.document(roomId).collection("members").document(userId)
             val memberSnap = memberRef.get().await()

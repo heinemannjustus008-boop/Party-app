@@ -1,9 +1,9 @@
-const CACHE_NAME = 'partybingo-pwa-v2';
+const CACHE_NAME = 'partybingo-pwa-v5';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2',
-  './app.js?v=2',
+  './styles.css?v=5',
+  './app.js?v=5',
   './manifest.json',
   './icon-180.png',
   './icon-512.png'

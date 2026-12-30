@@ -127,8 +127,9 @@ fun GroupRevealDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val lockPrefix = if (card.locked) "🔒 " else ""
                                     Text(
-                                        text = if (isMe) "${card.userName.ifBlank { "Du" }} (Du)" else card.userName.ifBlank { "Spieler" },
+                                        text = if (isMe) "$lockPrefix${card.userName.ifBlank { "Du" }} (Du)" else "$lockPrefix${card.userName.ifBlank { "Spieler" }}",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = TextPrimary,

@@ -26,11 +26,19 @@ object SmartBoardBuilder {
         else -> "$count Einträge → perfektes 5×5 Mega-Bingo!"
     }
 
-    fun buildAutoFittedBoard(rawItems: List<String>): AutoFitBoard {
+    fun describeGridChoice(count: Int, preferredGridSize: Int?): String {
+        if (preferredGridSize != null && preferredGridSize in 2..5) {
+            val total = preferredGridSize * preferredGridSize
+            return "$count/$total Felder für dein ${preferredGridSize}×${preferredGridSize} Bingo"
+        }
+        return describeAutoFit(count)
+    }
+
+    fun buildAutoFittedBoard(rawItems: List<String>, preferredGridSize: Int? = null): AutoFitBoard {
         val cleaned = rawItems.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         val count = cleaned.size
 
-        val gridSize = when {
+        val gridSize = preferredGridSize?.coerceIn(2, 5) ?: when {
             count <= 4 -> 2
             count <= 9 -> 3
             count <= 16 -> 4
@@ -44,8 +52,8 @@ object SmartBoardBuilder {
             BingoCell(id = "cell_$index", text = "", checked = false)
         }
 
-        // If we have fewer items than cells and there's a center cell, place a free Joker star in the center!
-        val useCenterFree = centerIdx >= 0 && count < totalCells
+        // If user explicitly picked a size and has fewer items than cells, leave remaining cells cleanly editable (or add center star on auto-fit)
+        val useCenterFree = preferredGridSize == null && centerIdx >= 0 && count < totalCells
         if (useCenterFree) {
             cells[centerIdx] = BingoCell(
                 id = "cell_$centerIdx",
@@ -64,8 +72,7 @@ object SmartBoardBuilder {
                     checked = false
                 )
                 itemIdx++
-            } else {
-                // Fill remaining spots cleanly with Joker bonus slots so the grid is always complete & playable
+            } else if (preferredGridSize == null) {
                 cells[cellIndex] = BingoCell(
                     id = "cell_$cellIndex",
                     text = "⭐ Joker",
@@ -77,7 +84,7 @@ object SmartBoardBuilder {
         return AutoFitBoard(
             gridSize = gridSize,
             cells = cells,
-            summaryLabel = describeAutoFit(count)
+            summaryLabel = describeGridChoice(count, preferredGridSize)
         )
     }
 

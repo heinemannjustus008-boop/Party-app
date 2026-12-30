@@ -45,6 +45,7 @@ fun RoomDetailScreen(
     bets: List<Bet>,
     userWagers: Map<String, Wager>,
     allWagersByBet: Map<String, List<Wager>>,
+    savedIdeas: UserSavedIdeas = UserSavedIdeas(),
     isAiLoading: Boolean,
     initialTab: Int = 0,
     onBack: () -> Unit,
@@ -56,6 +57,7 @@ fun RoomDetailScreen(
     onOpenQuickBetsForThisGroup: () -> Unit,
     onCellClicked: (cardId: String, cellIndex: Int, newChecked: Boolean) -> Unit,
     onEditSingleCell: (cardId: String, cellIndex: Int, newText: String) -> Unit,
+    onResizeBingoGrid: (newGridSize: Int) -> Unit,
     onSaveFullCustomCard: (gridSize: Int, prompts: List<String>, alsoAddToPool: Boolean) -> Unit,
     onAddPoolItem: (String) -> Unit,
     onRemovePoolItem: (String) -> Unit,
@@ -68,7 +70,8 @@ fun RoomDetailScreen(
     onResolveBet: (betId: String, winningOptionId: String, winningOptionLabel: String) -> Unit,
     onCancelAndRefundBet: (betId: String) -> Unit,
     onBroadcastRevealBoards: () -> Unit,
-    onStartNewRound: (NewRoundMode) -> Unit
+    onStartNewRound: (NewRoundMode) -> Unit,
+    onLockBingoBoard: () -> Unit
 ) {
     BackHandler { onBack() }
 
@@ -140,9 +143,10 @@ fun RoomDetailScreen(
 
     val navItems = remember {
         listOf(
+            FloatingNavItem("Übersicht", Icons.Default.Dashboard, ElectricViolet, "nav_room_overview"),
             FloatingNavItem("Bingo", Icons.Default.GridOn, NeonMint, "nav_room_bingo"),
-            FloatingNavItem("Wetten", Icons.Default.TrendingUp, ElectricViolet, "nav_room_bets"),
-            FloatingNavItem("Rangliste", Icons.Default.EmojiEvents, SolarGold, "nav_room_top")
+            FloatingNavItem("Wetten", Icons.Default.TrendingUp, SunsetOrange, "nav_room_bets"),
+            FloatingNavItem("Top", Icons.Default.EmojiEvents, SolarGold, "nav_room_top")
         )
     }
 
@@ -374,12 +378,38 @@ fun RoomDetailScreen(
                     .padding(top = innerPadding.calculateTopPadding())
             ) {
                 when (selectedTab) {
-                    0 -> BingoTab(
+                    0 -> GroupOverviewTab(
+                        room = room,
+                        currentUserId = currentUserId,
+                        members = members,
+                        bingoCards = bingoCards,
+                        bets = bets,
+                        userCoins = userCoins,
+                        onOpenBingoTab = { selectedTab = 1 },
+                        onOpenBetsTab = { selectedTab = 2 },
+                        onOpenLeaderboardTab = { selectedTab = 3 },
+                        onOpenNewBet = {
+                            selectedTab = 2
+                            showNewBetDialog = true
+                        },
+                        onRevealAllBoards = {
+                            if (room.boardsRevealed) {
+                                showGroupRevealDialog = true
+                            } else {
+                                showRevealConfirmDialog = true
+                            }
+                        },
+                        onRequestNewRound = { showNewRoundDialog = true },
+                        onInspectWinner = { uid -> inspectedWinnerUserId = uid }
+                    )
+                    1 -> BingoTab(
                         room = room,
                         userBingoCard = userBingoCard,
+                        savedBingoIdeas = savedIdeas.savedBingoItems,
                         isAiLoading = isAiLoading,
                         onCellClicked = onCellClicked,
                         onEditSingleCell = onEditSingleCell,
+                        onResizeGrid = onResizeBingoGrid,
                         onSaveFullCustomCard = onSaveFullCustomCard,
                         onAddPoolItem = onAddPoolItem,
                         onRemovePoolItem = onRemovePoolItem,
@@ -392,13 +422,15 @@ fun RoomDetailScreen(
                                 showRevealConfirmDialog = true
                             }
                         },
-                        onRequestNewRound = { showNewRoundDialog = true }
+                        onRequestNewRound = { showNewRoundDialog = true },
+                        onLockBingoBoard = onLockBingoBoard
                     )
-                    1 -> MarketsTab(
+                    2 -> MarketsTab(
                         currentUserId = currentUserId,
                         roomCreatorId = room.createdBy,
                         userCoins = userCoins,
                         bets = bets,
+                        savedBetQuestions = savedIdeas.savedBetQuestions,
                         userWagers = userWagers,
                         allWagersByBet = allWagersByBet,
                         isAiLoading = isAiLoading,
@@ -413,7 +445,7 @@ fun RoomDetailScreen(
                         onCancelAndRefundBet = onCancelAndRefundBet,
                         onGenerateAiBets = onGenerateAiBets
                     )
-                    2 -> LeaderboardTab(
+                    3 -> LeaderboardTab(
                         members = members,
                         bingoCards = bingoCards,
                         currentUserId = currentUserId
@@ -423,7 +455,7 @@ fun RoomDetailScreen(
         }
 
         // Floating "+ Neue Wette" pill positioned cleanly ABOVE the floating OLED nav bar on Wetten tab
-        if (selectedTab == 1) {
+        if (selectedTab == 2) {
             ExtendedFloatingActionButton(
                 onClick = { showNewBetDialog = true },
                 icon = { Icon(imageVector = Icons.Default.Add, contentDescription = null) },

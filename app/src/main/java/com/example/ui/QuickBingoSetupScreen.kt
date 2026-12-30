@@ -34,15 +34,17 @@ import com.example.ui.theme.*
 @Composable
 fun QuickBingoSetupScreen(
     existingGroups: List<Room>,
+    savedBingoIdeas: List<String> = emptyList(),
     isCreating: Boolean,
     isAiLoading: Boolean,
     onBack: () -> Unit,
     onRequestAiIdeas: (topic: String, onIdeasReady: (List<String>) -> Unit) -> Unit,
-    onFinishAndStart: (targetGroupId: String?, newGroupName: String, items: List<String>) -> Unit
+    onFinishAndStart: (targetGroupId: String?, newGroupName: String, items: List<String>, preferredGridSize: Int?) -> Unit
 ) {
     BackHandler { onBack() }
 
     var selectedGroupId by remember { mutableStateOf<String?>(null) }
+    var preferredGridSize by remember { mutableStateOf<Int?>(null) }
     var roomName by remember { mutableStateOf("") }
     var currentInput by remember { mutableStateOf("") }
     val entries = remember { mutableStateListOf<String>() }
@@ -67,7 +69,7 @@ fun QuickBingoSetupScreen(
     }
 
     val effectiveCount = entries.size + if (currentInput.trim().isNotBlank() && currentInput.trim() !in entries) 1 else 0
-    val autoFitSummary = SmartBoardBuilder.describeAutoFit(effectiveCount)
+    val autoFitSummary = SmartBoardBuilder.describeGridChoice(effectiveCount, preferredGridSize)
 
     Scaffold(
         containerColor = ObsidianBg,
@@ -134,15 +136,16 @@ fun QuickBingoSetupScreen(
                                 if (pending.isNotBlank() && pending !in entries) add(pending)
                                 addAll(entries)
                             }
-                            if (finalItems.isNotEmpty()) {
+                            if (finalItems.isNotEmpty() || preferredGridSize != null) {
                                 onFinishAndStart(
                                     selectedGroupId,
                                     roomName.trim().ifBlank { "Bingo-Gruppe" },
-                                    finalItems
+                                    finalItems,
+                                    preferredGridSize
                                 )
                             }
                         },
-                        enabled = effectiveCount >= 1 && !isCreating,
+                        enabled = (effectiveCount >= 1 || preferredGridSize != null) && !isCreating,
                         shape = RoundedCornerShape(18.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NeonMint,
@@ -162,10 +165,11 @@ fun QuickBingoSetupScreen(
                         } else {
                             Icon(Icons.Default.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
+                            val sizePrefix = preferredGridSize?.let { "${it}×${it} " } ?: ""
                             val label = when {
-                                effectiveCount == 0 -> "Mind. 1 Sache eintippen"
-                                selectedGroup != null -> "Fertig – In ${selectedGroup.name} starten ($effectiveCount)"
-                                else -> "Fertig – Bingo starten ($effectiveCount)"
+                                effectiveCount == 0 && preferredGridSize == null -> "Mind. 1 Sache eintippen"
+                                selectedGroup != null -> "Fertig – ${sizePrefix}Bingo in ${selectedGroup.name}"
+                                else -> "Fertig – ${sizePrefix}Bingo starten ($effectiveCount)"
                             }
                             Text(
                                 text = label,
@@ -235,6 +239,57 @@ fun QuickBingoSetupScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+            }
+
+            // Explicit Bingo Grid Size Picker (Auto / 2x2 / 3x3 / 4x4 / 5x5)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.dp, ObsidianBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Wie viele Bingo-Felder?",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = preferredGridSize?.let { "${it * it} Felder" } ?: "Auto-Größe",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                color = NeonMint
+                            )
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = preferredGridSize == null,
+                                    onClick = { preferredGridSize = null },
+                                    label = { Text("Auto") }
+                                )
+                            }
+                            items(listOf(2, 3, 4, 5)) { sz ->
+                                FilterChip(
+                                    selected = preferredGridSize == sz,
+                                    onClick = { preferredGridSize = sz },
+                                    label = { Text("${sz}×${sz} (${sz * sz})", fontFamily = MonoFontFamily) },
+                                    modifier = Modifier.testTag("setup_grid_size_$sz")
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -324,6 +379,48 @@ fun QuickBingoSetupScreen(
                                 }
                                 Spacer(Modifier.width(4.dp))
                                 Text("KI-Ideen", color = ElectricViolet, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (savedBingoIdeas.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Default.Bookmark, contentDescription = null, tint = NeonMint, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = "Aus deinem Account (${savedBingoIdeas.size}):",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NeonMint
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        savedBingoIdeas.forEach { idea ->
+                                            if (idea !in entries) entries.add(idea)
+                                        }
+                                    }
+                                ) {
+                                    Text("Alle +", color = NeonMint, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                savedBingoIdeas.filter { it !in entries }.take(14).forEach { saved ->
+                                    SuggestionChip(
+                                        onClick = { entries.add(0, saved) },
+                                        label = { Text("+ $saved", style = MaterialTheme.typography.labelSmall) },
+                                        shape = CircleShape
+                                    )
+                                }
                             }
                         }
 
