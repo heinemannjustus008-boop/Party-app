@@ -9,6 +9,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.NonCancellable
@@ -51,6 +52,20 @@ class AuthRepository {
     suspend fun signOut() {
         withContext(NonCancellable) {
             auth.signOut()
+        }
+    }
+
+    suspend fun deleteCurrentAccount(): Result<Unit> {
+        return try {
+            val user = auth.currentUser ?: return Result.failure(IllegalStateException("Kein Nutzer angemeldet."))
+            user.delete().await()
+            Result.success(Unit)
+        } catch (e: FirebaseAuthRecentLoginRequiredException) {
+            Log.w("AuthRepository", "Recent login required for account deletion", e)
+            Result.failure(IllegalStateException("Bitte melde dich kurz ab und wieder an, um deinen Account aus Sicherheitsgründen zu löschen."))
+        } catch (e: Exception) {
+            Log.e("AuthRepository", "Account deletion failed", e)
+            Result.failure(e)
         }
     }
 }

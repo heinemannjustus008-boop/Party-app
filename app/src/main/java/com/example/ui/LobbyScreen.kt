@@ -11,9 +11,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -39,7 +41,7 @@ import com.example.data.Room
 import com.example.data.UserSavedIdeas
 import com.example.ui.theme.*
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun LobbyScreen(
     currentUserId: String,
@@ -47,6 +49,9 @@ fun LobbyScreen(
     userEmail: String,
     userRooms: List<Room>,
     savedIdeas: UserSavedIdeas = UserSavedIdeas(),
+    defaultGridSize: Int = 3,
+    onUpdateDefaultGridSize: (Int) -> Unit = {},
+    onClearAllSavedIdeas: () -> Unit = {},
     onRemoveSavedBingoIdea: (String) -> Unit = {},
     onRemoveSavedBetQuestion: (String) -> Unit = {},
     onUpdateNickname: (String) -> Unit,
@@ -58,13 +63,15 @@ fun LobbyScreen(
     onDeleteGroup: (roomId: String) -> Unit,
     onJoinRoom: (code: String) -> Unit,
     onRoomSelected: (room: Room, initialTab: Int) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedLobbyTab by remember { mutableIntStateOf(0) } // 0 = Übersicht (Left), 1 = Spiele (Center), 2 = Gruppen (Right)
     var showJoinDialog by remember { mutableStateOf(false) }
     var showCreateGroupDialog by remember { mutableStateOf(false) }
-    var showNicknameDialog by remember { mutableStateOf(false) }
+    var showProfileSheet by remember { mutableStateOf(false) }
+    var showDeleteAccountConfirm by remember { mutableStateOf(false) }
     var groupToRename by remember { mutableStateOf<Room?>(null) }
     var renameInput by remember { mutableStateOf("") }
     var groupToConfirmExit by remember { mutableStateOf<Room?>(null) }
@@ -97,29 +104,50 @@ fun LobbyScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 116.dp)
         ) {
-            // 1. iOS-style Minimal OLED User Header
+            // 1. Clean Top Header: Brand/Greeting on Left, Profile Avatar on Right (No standalone Logout button)
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "PartyBingo & Bet",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Hi, $displayName",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Surface(
+                        onClick = {
+                            nicknameInput = displayName
+                            showProfileSheet = true
+                        },
+                        shape = CircleShape,
+                        color = ObsidianCard,
+                        border = BorderStroke(1.5.dp, ElectricViolet.copy(alpha = 0.55f)),
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                nicknameInput = displayName
-                                showNicknameDialog = true
-                            }
-                            .padding(vertical = 4.dp)
-                            .testTag("edit_nickname_button")
+                            .size(48.dp)
+                            .testTag("open_profile_button")
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .fillMaxSize()
+                                .padding(2.dp)
                                 .clip(CircleShape)
                                 .background(
                                     Brush.linearGradient(listOf(HeroStart, IosPurple))
@@ -128,55 +156,9 @@ fun LobbyScreen(
                         ) {
                             Text(
                                 text = initialChar,
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White
-                            )
-                        }
-                        Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = displayName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = TextPrimary
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Spielername ändern",
-                                    tint = ElectricViolet,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            if (userEmail.isNotBlank()) {
-                                Text(
-                                    text = userEmail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = ObsidianCard,
-                        border = BorderStroke(1.dp, ObsidianBorder)
-                    ) {
-                        IconButton(
-                            onClick = onSignOut,
-                            modifier = Modifier.testTag("sign_out_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = "Abmelden",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -873,38 +855,254 @@ fun LobbyScreen(
         )
     }
 
-    // Nickname Dialog
-    if (showNicknameDialog) {
+    // Full Profile & Account Settings Bottom Sheet (Nickname, Default Bingo Size, Saved Ideas, Sign Out, Delete Account)
+    if (showProfileSheet) {
+        val nameChanged = nicknameInput.isNotBlank() && nicknameInput.trim() != displayName
+        ModalBottomSheet(
+            onDismissRequest = { showProfileSheet = false },
+            containerColor = ObsidianCard,
+            contentColor = TextPrimary,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Profile Identity Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(HeroStart, IosPurple))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = initialChar,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (userEmail.isNotBlank()) {
+                            Text(
+                                text = userEmail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = ObsidianBorder)
+
+                // Setting 1: Nickname
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Spielername",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = nicknameInput,
+                            onValueChange = { nicknameInput = it },
+                            placeholder = { Text("Dein Name im Spiel") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("profile_nickname_input")
+                        )
+                        Button(
+                            onClick = {
+                                if (nicknameInput.isNotBlank()) {
+                                    onUpdateNickname(nicknameInput.trim())
+                                }
+                            },
+                            enabled = nameChanged,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(54.dp)
+                                .testTag("profile_save_nickname_button")
+                        ) {
+                            Text("Speichern", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+
+                // Setting 2: Standard Bingo Size
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Standard Bingo-Größe",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(2, 3, 4, 5).forEach { sz ->
+                            val selected = defaultGridSize == sz
+                            Surface(
+                                onClick = { onUpdateDefaultGridSize(sz) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) NeonMintContainer else ObsidianBg,
+                                border = BorderStroke(1.dp, if (selected) NeonMint else ObsidianBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "${sz}×${sz}",
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (selected) NeonMint else TextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Setting 3: Saved Account Ideas
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ObsidianBg,
+                    border = BorderStroke(1.dp, ObsidianBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Gespeicherte Ideen",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "${savedIdeas.savedBingoItems.size} Bingo • ${savedIdeas.savedBetQuestions.size} Wetten im Account",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        if (totalSavedIdeas > 0) {
+                            TextButton(onClick = onClearAllSavedIdeas) {
+                                Text("Leeren", color = CoralRed, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = ObsidianBorder)
+
+                // Account Actions: Sign Out & Delete Account
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showProfileSheet = false
+                            onSignOut()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, ObsidianBorderBright),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("sign_out_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ausloggen", fontWeight = FontWeight.Bold, color = TextPrimary)
+                    }
+
+                    Button(
+                        onClick = {
+                            showProfileSheet = false
+                            showDeleteAccountConfirm = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CoralRed.copy(alpha = 0.16f),
+                            contentColor = CoralRed
+                        ),
+                        border = BorderStroke(1.dp, CoralRed.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("delete_account_button")
+                    ) {
+                        Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Account löschen", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+
+    // 2-Step Confirm Delete Account Dialog
+    if (showDeleteAccountConfirm) {
         AlertDialog(
-            onDismissRequest = { showNicknameDialog = false },
+            onDismissRequest = { showDeleteAccountConfirm = false },
             containerColor = ObsidianCard,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Spielername ändern", fontWeight = FontWeight.Bold) },
+            title = {
+                Text("Account dauerhaft löschen?", fontWeight = FontWeight.ExtraBold, color = CoralRed)
+            },
             text = {
-                OutlinedTextField(
-                    value = nicknameInput,
-                    onValueChange = { nicknameInput = it },
-                    label = { Text("Dein Name im Spiel") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = "Dein Konto, deine gespeicherten Bingo- & Wett-Ideen sowie deine Mitgliedschaften werden dauerhaft entfernt. Das kann nicht rückgängig gemacht werden.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        if (nicknameInput.isNotBlank()) {
-                            onUpdateNickname(nicknameInput.trim())
-                            showNicknameDialog = false
-                        }
+                        showDeleteAccountConfirm = false
+                        onDeleteAccount()
                     },
-                    shape = RoundedCornerShape(12.dp)
+                    colors = ButtonDefaults.buttonColors(containerColor = CoralRed, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("confirm_delete_account_button")
                 ) {
-                    Text("Speichern")
+                    Text("Endgültig löschen", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showNicknameDialog = false }) {
+                TextButton(onClick = { showDeleteAccountConfirm = false }) {
                     Text("Abbrechen")
                 }
             }

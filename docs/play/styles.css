@@ -475,10 +475,28 @@ button {
   flex-shrink: 0;
 }
 
+.profile-avatar-btn {
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+.profile-avatar-btn:active { transform: scale(0.94); }
+
 .quick-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+}
+
+.quick-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
 }
 
 .size-picker-grid {

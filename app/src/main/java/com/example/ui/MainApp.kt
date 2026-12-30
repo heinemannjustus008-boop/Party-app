@@ -63,6 +63,10 @@ fun MainAppContent(
         val saved = user?.uid?.let { prefs.getString("nickname_$it", null) }
         mutableStateOf(saved ?: user?.displayName ?: user?.email?.substringBefore("@") ?: "Freund")
     }
+    var defaultGridSize by remember(user?.uid) {
+        val saved = user?.uid?.let { prefs.getInt("default_grid_$it", 3) } ?: 3
+        mutableIntStateOf(saved.coerceIn(2, 5))
+    }
 
     // Observe all groups & account-saved ideas for the signed-in user
     LaunchedEffect(user?.uid) {
@@ -165,6 +169,19 @@ fun MainAppContent(
                     userEmail = user.email ?: "",
                     userRooms = userRooms,
                     savedIdeas = userSavedIdeas,
+                    defaultGridSize = defaultGridSize,
+                    onUpdateDefaultGridSize = { sz ->
+                        val safe = sz.coerceIn(2, 5)
+                        defaultGridSize = safe
+                        prefs.edit().putInt("default_grid_${user.uid}", safe).apply()
+                        Toast.makeText(activity, "Standard-Bingo auf ${safe}×${safe} gesetzt", Toast.LENGTH_SHORT).show()
+                    },
+                    onClearAllSavedIdeas = {
+                        coroutineScope.launch {
+                            partyRepository.clearAllUserSavedIdeas(user.uid)
+                            Toast.makeText(activity, "Gespeicherte Ideen gelöscht", Toast.LENGTH_SHORT).show()
+                        }
+                    },
                     onRemoveSavedBingoIdea = { idea ->
                         coroutineScope.launch {
                             partyRepository.removeUserBingoIdea(user.uid, idea)
@@ -269,6 +286,31 @@ fun MainAppContent(
                             activeRoomId = null
                             currentRoom = null
                             route = AppRoute.LOBBY
+                        }
+                    },
+                    onDeleteAccount = {
+                        coroutineScope.launch {
+                            val uid = user.uid
+                            val roomIds = userRooms.map { it.id }
+                            partyRepository.deleteUserAccountData(uid, roomIds)
+                            val delResult = authRepository.deleteCurrentAccount()
+                            delResult.onSuccess {
+                                prefs.edit()
+                                    .remove("nickname_$uid")
+                                    .remove("default_grid_$uid")
+                                    .apply()
+                                currentUser = null
+                                activeRoomId = null
+                                currentRoom = null
+                                route = AppRoute.LOBBY
+                                Toast.makeText(activity, "Dein Account wurde dauerhaft gelöscht.", Toast.LENGTH_LONG).show()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    activity,
+                                    err.localizedMessage ?: "Account konnte nicht gelöscht werden. Bitte kurz neu anmelden.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                         }
                     }
                 )

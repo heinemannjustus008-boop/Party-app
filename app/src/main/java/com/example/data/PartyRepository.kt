@@ -104,6 +104,35 @@ class PartyRepository(context: Context) {
         }
     }
 
+    suspend fun clearAllUserSavedIdeas(userId: String) {
+        if (userId.isBlank()) return
+        try {
+            usersCollection.document(userId)
+                .set(
+                    mapOf(
+                        "savedBingoItems" to emptyList<String>(),
+                        "savedBetQuestions" to emptyList<String>()
+                    ),
+                    SetOptions.merge()
+                )
+                .await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PartyRepository", "Could not clear user saved ideas", e)
+        }
+    }
+
+    suspend fun deleteUserAccountData(userId: String, roomIds: List<String>) {
+        if (userId.isBlank()) return
+        roomIds.forEach { roomId ->
+            runCatching { leaveRoom(roomId, userId) }
+        }
+        runCatching {
+            usersCollection.document(userId).delete().await()
+        }
+    }
+
     fun observeUserRooms(userId: String): Flow<List<Room>> = callbackFlow {
         if (userId.isBlank()) {
             trySend(emptyList())

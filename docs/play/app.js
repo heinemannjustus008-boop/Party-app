@@ -9,7 +9,8 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   updateProfile,
-  signOut
+  signOut,
+  deleteUser
 } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
 import {
   getFirestore,
@@ -52,6 +53,7 @@ const state = {
   authReady: false,
   user: null,
   nickname: localStorage.getItem('pb_nickname') || '',
+  defaultGridSize: Math.max(2, Math.min(5, Number(localStorage.getItem('pb_default_grid') || 3))),
   installBannerDismissed: localStorage.getItem('pb_install_dismissed') === '1',
   deferredInstallPrompt: null,
   emailAuthMode: 'login', // 'login' | 'register'
@@ -402,6 +404,42 @@ async function removeUserBetQuestion(q) {
   const uid = state.user?.uid;
   if (!uid || !q) return;
   await setDoc(doc(db, 'users', uid), { savedBetQuestions: arrayRemove(q) }, { merge: true }).catch(() => {});
+}
+
+async function clearAllSavedIdeas() {
+  const uid = state.user?.uid;
+  if (!uid) return;
+  await setDoc(doc(db, 'users', uid), { savedBingoItems: [], savedBetQuestions: [] }, { merge: true }).catch(() => {});
+  showToast('Alle gespeicherten Ideen wurden geleert.');
+}
+
+async function deleteCurrentUserAccount() {
+  const user = auth.currentUser;
+  if (!user) return;
+  const uid = user.uid;
+  try {
+    for (const room of state.rooms) {
+      const roomRef = doc(db, 'rooms', room.id);
+      await updateDoc(roomRef, { memberUids: arrayRemove(uid) }).catch(() => {});
+      await deleteDoc(doc(roomRef, 'members', uid)).catch(() => {});
+      await deleteDoc(doc(roomRef, 'bingo_cards', uid)).catch(() => {});
+    }
+    await deleteDoc(doc(db, 'users', uid)).catch(() => {});
+    await deleteUser(user);
+    localStorage.removeItem('pb_nickname');
+    localStorage.removeItem('pb_default_grid');
+    state.nickname = '';
+    state.defaultGridSize = 3;
+    closeModal();
+    showToast('Dein Account wurde endgültig gelöscht.');
+  } catch (err) {
+    console.error('Delete account error:', err);
+    if (err?.code === 'auth/requires-recent-login') {
+      showToast('Aus Sicherheitsgründen bitte einmal kurz aus- und wieder einloggen, um den Account zu löschen.', 'red');
+    } else {
+      showToast(`Account konnte nicht gelöscht werden: ${err?.message || err}`, 'red');
+    }
+  }
 }
 
 function clearRoomListeners() {
@@ -1127,16 +1165,64 @@ function renderModal() {
         <button class="btn btn-primary btn-sm" id="m-join-code-go">Beitreten</button>
       </div>
     `;
-  } else if (m.type === 'editNick') {
+  } else if (m.type === 'profileSettings') {
+    const displayName = getDisplayName();
+    const initialChar = (displayName[0] || 'P').toUpperCase();
+    const totalSaved = state.savedBingoItems.length + state.savedBetQuestions.length;
     bodyHtml = `
-      <h2 class="modal-title">Spielername ändern</h2>
+      <div class="row-between">
+        <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1">
+          <div class="user-avatar">${esc(initialChar)}</div>
+          <div style="min-width:0">
+            <h2 class="modal-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(displayName)}</h2>
+            <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(state.user?.email || 'Angemeldet')}</div>
+          </div>
+        </div>
+        <button class="icon-btn" data-close-modal aria-label="Schließen">✕</button>
+      </div>
+
       <div class="stack-sm">
-        <label class="field-label">Dein Name im Spiel</label>
-        <input id="m-nick-input" class="input" value="${esc(getDisplayName())}" placeholder="Dein Name…" />
+        <label class="field-label">Spielername</label>
+        <div style="display:flex;gap:8px">
+          <input id="m-nick-input" class="input" value="${esc(displayName)}" placeholder="Dein Name…" style="flex:1" />
+          <button class="btn btn-primary btn-sm" id="m-nick-save-go" style="flex-shrink:0">Speichern</button>
+        </div>
+      </div>
+
+      <div class="stack-sm">
+        <label class="field-label">Standard Bingo-Größe</label>
+        <div class="size-picker-grid">
+          ${[2, 3, 4, 5].map((sz) => `
+            <button type="button" class="size-pill ${state.defaultGridSize === sz ? 'active' : ''}" data-default-grid="${sz}">
+              ${sz}×${sz}<small>${sz * sz} Felder</small>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="card row-between" style="background:var(--surface);padding:12px 14px">
+        <div style="min-width:0">
+          <div style="font-weight:700;font-size:0.9rem">Gespeicherte Ideen</div>
+          <div class="muted" style="font-size:0.78rem">${state.savedBingoItems.length} Bingo • ${state.savedBetQuestions.length} Wetten</div>
+        </div>
+        ${totalSaved > 0 ? `<button class="btn btn-soft btn-sm" id="m-clear-ideas-go">Leeren</button>` : `<span class="muted" style="font-size:0.78rem">Leer</span>`}
+      </div>
+
+      <div class="stack-sm" style="border-top:1px solid var(--border);padding-top:12px">
+        <button class="btn btn-soft btn-block" id="m-profile-logout">${ic('logout', 17)} Ausloggen</button>
+        <button class="btn btn-soft-red btn-block" id="m-profile-delete-ask">${ic('trash', 17)} Account löschen</button>
+      </div>
+    `;
+  } else if (m.type === 'confirmDeleteAccount') {
+    bodyHtml = `
+      <h2 class="modal-title" style="color:var(--red)">Account wirklich löschen?</h2>
+      <p style="margin:0;font-weight:600">Dein Konto, deine gespeicherten Bingo- &amp; Wett-Ideen sowie deine Mitgliedschaften werden dauerhaft entfernt.</p>
+      <div class="card" style="background:var(--surface);border-color:rgba(255,69,58,0.45);padding:12px">
+        <div class="muted">Dieser Schritt lässt sich nicht rückgängig machen.</div>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-soft btn-sm" data-close-modal>Abbrechen</button>
-        <button class="btn btn-primary btn-sm" id="m-nick-save-go">Speichern</button>
+        <button class="btn btn-soft btn-sm" id="m-delete-account-back">Abbrechen</button>
+        <button class="btn btn-danger btn-sm" id="m-delete-account-go">Endgültig löschen</button>
       </div>
     `;
   } else if (m.type === 'editCell') {
@@ -1482,8 +1568,39 @@ function renderModal() {
     state.nickname = val;
     localStorage.setItem('pb_nickname', val);
     showToast(`Spielername gespeichert: ${val}`, 'mint');
-    closeModal();
     render();
+  });
+
+  root.querySelectorAll('[data-default-grid]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const sz = Math.max(2, Math.min(5, Number(b.dataset.defaultGrid) || 3));
+      state.defaultGridSize = sz;
+      localStorage.setItem('pb_default_grid', String(sz));
+      showToast(`Standard-Größe auf ${sz}×${sz} gesetzt.`, 'mint');
+      renderModal();
+    });
+  });
+
+  document.getElementById('m-clear-ideas-go')?.addEventListener('click', async () => {
+    await clearAllSavedIdeas();
+    renderModal();
+  });
+
+  document.getElementById('m-profile-logout')?.addEventListener('click', async () => {
+    closeModal();
+    await signOut(auth);
+  });
+
+  document.getElementById('m-profile-delete-ask')?.addEventListener('click', () => {
+    openModal({ type: 'confirmDeleteAccount' });
+  });
+
+  document.getElementById('m-delete-account-back')?.addEventListener('click', () => {
+    openModal({ type: 'profileSettings' });
+  });
+
+  document.getElementById('m-delete-account-go')?.addEventListener('click', async () => {
+    await deleteCurrentUserAccount();
   });
 
   document.getElementById('m-create-group-go')?.addEventListener('click', async () => {
@@ -1877,17 +1994,13 @@ function renderLobbyScreen() {
   return `
     ${renderInstallBanner()}
     <div class="user-header">
-      <button id="btn-edit-nick-header" style="display:flex;align-items:center;gap:12px;text-align:left;min-width:0;flex:1">
+      <div style="min-width:0;flex:1">
+        <div style="font-weight:800;font-size:1.22rem;letter-spacing:-0.02em">PartyBingo &amp; Bet</div>
+        <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Hi, ${esc(displayName)}</div>
+      </div>
+      <button id="btn-open-profile" class="profile-avatar-btn" aria-label="Profil &amp; Einstellungen" title="Profil &amp; Einstellungen">
         <div class="user-avatar">${esc(initialChar)}</div>
-        <div style="min-width:0">
-          <div style="font-weight:800;font-size:1.05rem;display:flex;align-items:center;gap:6px">
-            <span>${esc(displayName)}</span>
-            <span style="color:var(--blue);display:inline-flex">${ic('edit', 14)}</span>
-          </div>
-          <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(state.user?.email || 'PartyBingo & Bet')}</div>
-        </div>
       </button>
-      <button class="icon-btn" id="btn-sign-out" title="Abmelden" style="color:var(--text-sec)">${ic('logout', 19)}</button>
     </div>
     <div class="page-body">${content}</div>
     <nav class="floating-nav-wrap">
@@ -1946,12 +2059,16 @@ function renderRoomScreen() {
     const lockedCount = state.bingoCards.filter((c) => c.locked).length;
 
     tabHtml = `
-      <div class="card stack-md" style="border-color:rgba(48,209,88,0.35)">
+      <div class="section-header" style="margin-top:0">
+        <span class="section-title">Spiele in dieser Gruppe</span>
+      </div>
+
+      <div class="card stack-md" style="border-color:rgba(48,209,88,0.42)">
         <div class="row-between">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1" data-room-tab="bingo">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1">
             <div class="card-icon-badge mint">${ic('grid', 20)}</div>
             <div style="min-width:0;flex:1">
-              <strong style="font-size:1.02rem;display:block">Bingo</strong>
+              <strong style="font-size:1.05rem;display:block">Bingo</strong>
               <div class="muted">${n}×${n} • ${checkedCount}/${totalCells} abgehakt</div>
             </div>
           </div>
@@ -1959,23 +2076,21 @@ function renderRoomScreen() {
             ${isLocked ? 'Abgegeben' : `${filledCount}/${totalCells}`}
           </span>
         </div>
-        <div style="display:grid;grid-template-columns:1.25fr 0.9fr 0.85fr;gap:8px">
-          <button class="btn btn-mint btn-sm" data-room-tab="bingo">${ic('play', 14)} Spielen</button>
-          <button class="btn btn-soft-gold btn-sm" data-open-reveal>Reveal</button>
-          <button class="btn btn-soft-blue btn-sm" data-open-new-round>Neu</button>
-        </div>
+        <button class="btn btn-mint btn-block" data-room-tab="bingo">
+          ${ic('play', 15)} ${checkedCount > 0 ? 'Bingo weiterspielen' : 'Bingo öffnen'}
+        </button>
       </div>
 
-      <div class="card stack-md" style="border-color:rgba(10,132,255,0.35)">
+      <div class="card stack-md" style="border-color:rgba(10,132,255,0.42)">
         <div class="row-between">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1" data-room-tab="bets">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1">
             <div class="card-icon-badge blue">${ic('trend', 20)}</div>
             <div style="min-width:0;flex:1">
-              <strong style="font-size:1.02rem;display:block">Freunde-Wetten</strong>
+              <strong style="font-size:1.05rem;display:block">Freunde-Wetten</strong>
               <div class="muted">${openBets.length === 0 ? 'Noch keine offene Wette' : `${openBets.length} offen • Pot ${totalOpenPot} Coins`}</div>
             </div>
           </div>
-          <button class="btn btn-primary btn-sm" id="btn-ov-new-bet" style="flex-shrink:0">${ic('plus', 15)} Wette</button>
+          ${openBets.length > 0 ? `<span class="status-pill blue">${openBets.length} offen</span>` : ''}
         </div>
         ${openBets.length > 0 ? `<div class="stack-sm">${openBets.slice(0, 2).map((b) => {
           const pot = resolvedBetOptions(b).reduce((s, o) => s + Number(o.totalCoins || 0), 0);
@@ -1989,6 +2104,10 @@ function renderRoomScreen() {
             </button>
           `;
         }).join('')}</div>` : ''}
+        ${openBets.length === 0
+          ? `<button class="btn btn-primary btn-block" id="btn-ov-new-bet">${ic('plus', 16)} Erste Wette starten</button>`
+          : `<button class="btn btn-primary btn-block" data-room-tab="bets">${ic('arrow', 16)} Zu den Wetten</button>`
+        }
       </div>
 
       <div class="card stack-md">
@@ -2006,7 +2125,15 @@ function renderRoomScreen() {
             return `<span class="idea-chip ${card?.locked ? 'mint' : isMe ? 'blue' : ''}">${esc(m.name || 'Spieler')}${isMe ? ' (Du)' : ''}${card?.locked ? ` ${ic('lock', 13)}` : ''}</span>`;
           }).join('')}
         </div>
-        <button class="btn btn-soft btn-sm btn-block" id="btn-ov-share">${ic('share', 16)} Freunde einladen (#${esc(room.code)})</button>
+      </div>
+
+      <div class="section-header">
+        <span class="section-title">Runden-Optionen</span>
+      </div>
+      <div class="quick-grid-3">
+        <button class="btn btn-soft btn-sm" data-open-reveal>${ic('eye', 15)} Reveal</button>
+        <button class="btn btn-soft btn-sm" data-open-new-round>${ic('refresh', 15)} Neu</button>
+        <button class="btn btn-soft btn-sm" id="btn-ov-share">${ic('share', 15)} Einladen</button>
       </div>
     `;
   } else if (state.roomTab === 'bingo') {
@@ -2296,17 +2423,17 @@ function bindScreenEvents() {
       render();
     });
   });
-  document.getElementById('btn-edit-nick-header')?.addEventListener('click', () => openModal({ type: 'editNick' }));
-  document.getElementById('btn-new-group')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'group', gridSize: 3 }));
-  document.getElementById('btn-new-group-empty')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'group', gridSize: 3 }));
-  document.getElementById('btn-hero-bingo')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'bingo', gridSize: 3 }));
-  document.getElementById('btn-games-bingo')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'bingo', gridSize: 3 }));
+  document.getElementById('btn-open-profile')?.addEventListener('click', () => openModal({ type: 'profileSettings' }));
+  document.getElementById('btn-new-group')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize }));
+  document.getElementById('btn-new-group-empty')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize }));
+  document.getElementById('btn-hero-bingo')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'bingo', gridSize: state.defaultGridSize }));
+  document.getElementById('btn-games-bingo')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'bingo', gridSize: state.defaultGridSize }));
   document.getElementById('btn-hero-bets')?.addEventListener('click', () => {
     if (state.rooms.length > 0) {
       openRoom(state.rooms[0].id, 'bets');
       setTimeout(() => openModal({ type: 'createBet' }), 150);
     } else {
-      openModal({ type: 'createGroup', mode: 'group', gridSize: 3 });
+      openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize });
     }
   });
   document.getElementById('btn-games-bets')?.addEventListener('click', () => {
@@ -2314,11 +2441,10 @@ function bindScreenEvents() {
       openRoom(state.rooms[0].id, 'bets');
       setTimeout(() => openModal({ type: 'createBet' }), 150);
     } else {
-      openModal({ type: 'createGroup', mode: 'group', gridSize: 3 });
+      openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize });
     }
   });
   document.getElementById('btn-open-join-modal')?.addEventListener('click', () => openModal({ type: 'joinCode' }));
-  document.getElementById('btn-sign-out')?.addEventListener('click', () => signOut(auth));
 
   document.querySelectorAll('[data-remove-saved-bingo]').forEach((b) => {
     b.addEventListener('click', () => removeUserBingoIdea(b.dataset.removeSavedBingo));
