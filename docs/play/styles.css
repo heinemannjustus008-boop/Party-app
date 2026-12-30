@@ -157,16 +157,29 @@ button {
   gap: 10px;
 }
 
+.svg-ic {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   flex: 1;
 }
 
+.topbar-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
 .topbar-title {
-  font-size: 1.12rem;
+  font-size: 1.06rem;
   font-weight: 800;
   white-space: nowrap;
   overflow: hidden;
@@ -174,17 +187,24 @@ button {
 }
 
 .topbar-sub {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   color: var(--text-sec);
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 2px;
+  margin-top: 3px;
+  min-width: 0;
+}
+
+.topbar-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .icon-btn {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 42px;
+  min-height: 42px;
   border-radius: 50%;
   background: var(--card);
   border: 1px solid var(--border);
@@ -192,21 +212,37 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
   flex-shrink: 0;
 }
 .icon-btn:active { transform: scale(0.94); }
 
+.icon-btn-flat {
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.icon-btn-flat:active { background: rgba(255, 255, 255, 0.08); }
+
 .coin-pill {
-  padding: 7px 12px;
+  padding: 6px 11px;
   border-radius: 999px;
   background: var(--gold-bg);
   border: 1px solid rgba(255, 214, 10, 0.4);
   color: var(--gold);
   font-weight: 800;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .code-chip {
@@ -219,8 +255,49 @@ button {
   color: var(--blue);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-weight: 700;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
+
+.code-text {
+  color: var(--blue);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.73rem;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.status-pill.mint { background: var(--mint-bg); color: var(--mint); }
+.status-pill.blue { background: var(--blue-bg); color: var(--blue); }
+
+.card-icon-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.card-icon-badge.lg {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+}
+.card-icon-badge.mint { background: var(--mint-bg); color: var(--mint); }
+.card-icon-badge.blue { background: var(--blue-bg); color: var(--blue); }
+.card-icon-badge.orange { background: rgba(255, 159, 10, 0.16); color: var(--orange); }
+.card-icon-badge.gold { background: var(--gold-bg); color: var(--gold); }
 
 /* Live BINGO Winners Strip */
 .bingo-strip {
@@ -848,7 +925,12 @@ button {
   color: var(--text-sec);
   transition: background 0.18s ease, color 0.18s ease;
 }
-.nav-item .nav-ic { font-size: 1.12rem; line-height: 1; }
+.nav-item .nav-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
 .nav-item.active {
   background: rgba(255, 255, 255, 0.12);
   color: var(--text);

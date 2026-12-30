@@ -245,6 +245,39 @@ function resolvedBetOptions(bet) {
   ];
 }
 
+// Crisp Material/Lucide-style monochrome SVG icons (matches native Android icons 1:1)
+function ic(name, size = 18) {
+  const s = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="svg-ic" aria-hidden="true"`;
+  const f = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" class="svg-ic" aria-hidden="true"`;
+  switch (name) {
+    case 'dashboard': return `<svg ${f}><rect x="3" y="3" width="8" height="9" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/><rect x="3" y="14" width="8" height="7" rx="2"/></svg>`;
+    case 'games': return `<svg ${s}><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4"/><path d="M8 10v4"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.5" cy="13" r="1" fill="currentColor"/></svg>`;
+    case 'groups': return `<svg ${s}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+    case 'grid': return `<svg ${s}><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/></svg>`;
+    case 'trend': return `<svg ${s}><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>`;
+    case 'trophy': return `<svg ${s}><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`;
+    case 'edit': return `<svg ${s}><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`;
+    case 'share': return `<svg ${s}><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+    case 'trash': return `<svg ${s}><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+    case 'logout': return `<svg ${s}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`;
+    case 'back': return `<svg ${s}><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`;
+    case 'arrow': return `<svg ${s}><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+    case 'copy': return `<svg ${s}><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+    case 'settings': return `<svg ${s}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
+    case 'coin': return `<svg ${s}><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.5-.8-1.4-1.2-2.5-1.2-1.5 0-2.5.8-2.5 1.8 0 2.5 5 1.2 5 3.9 0 1.1-1.1 1.8-2.6 1.8-1.2 0-2.1-.4-2.7-1.3"/><line x1="12" y1="6.5" x2="12" y2="17.5"/></svg>`;
+    case 'lock': return `<svg ${s}><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+    case 'play': return `<svg ${f}><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+    case 'plus': return `<svg ${s}><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+    case 'hash': return `<svg ${s}><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>`;
+    case 'eye': return `<svg ${s}><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+    case 'refresh': return `<svg ${s}><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`;
+    case 'bookmark': return `<svg ${s}><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`;
+    case 'sparkles': return `<svg ${s}><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>`;
+    case 'check': return `<svg ${s}><polyline points="20 6 9 17 4 12"/></svg>`;
+    default: return '';
+  }
+}
+
 // ---------- Firebase Actions ----------
 async function handleGoogleSignIn() {
   try {
@@ -1688,7 +1721,7 @@ function renderCompactGroupRowHtml(r) {
           Runde ${Math.max(1, Number(r.roundNumber || 1))} • ${g}×${g} Bingo • ${(r.memberUids || []).length} Spieler
         </div>
       </div>
-      <span style="color:var(--text-sec);font-weight:800">→</span>
+      <span style="color:var(--text-sec);display:inline-flex">${ic('arrow', 18)}</span>
     </button>
   `;
 }
@@ -1698,22 +1731,25 @@ function renderGroupCardHtml(r) {
   return `
     <div class="group-card">
       <div class="group-card-top">
-        <div style="min-width:0;flex:1" data-open-room="${esc(r.id)}" data-open-tab="overview">
-          <div class="group-name">🟢 ${esc(r.name)}</div>
-          <div class="group-meta">
-            <span class="code-chip">#${esc(r.code)}</span>
-            <span>• ${g}×${g} • ${(r.memberUids || []).length} Spieler</span>
+        <div style="min-width:0;flex:1;display:flex;align-items:center;gap:10px" data-open-room="${esc(r.id)}" data-open-tab="overview">
+          <span class="status-dot"></span>
+          <div style="min-width:0;flex:1">
+            <div class="group-name">${esc(r.name)}</div>
+            <div class="group-meta">
+              <span class="code-text">#${esc(r.code)}</span>
+              <span>• ${g}×${g} • ${(r.memberUids || []).length} Spieler</span>
+            </div>
           </div>
         </div>
         <div class="group-actions">
-          <button class="icon-btn" data-rename-room="${esc(r.id)}" title="Umbenennen">✏️</button>
-          <button class="icon-btn" data-share-room="${esc(r.id)}" title="Teilen">📤</button>
-          <button class="icon-btn" style="color:var(--red)" data-delete-room="${esc(r.id)}" title="Löschen/Verlassen">🗑️</button>
+          <button class="icon-btn-flat" style="color:var(--blue)" data-rename-room="${esc(r.id)}" title="Umbenennen">${ic('edit', 18)}</button>
+          <button class="icon-btn-flat" style="color:var(--mint)" data-share-room="${esc(r.id)}" title="Teilen">${ic('share', 18)}</button>
+          <button class="icon-btn-flat" style="color:var(--red)" data-delete-room="${esc(r.id)}" title="Löschen/Verlassen">${ic('trash', 18)}</button>
         </div>
       </div>
       <div class="group-open-row">
-        <button class="btn btn-soft-mint btn-sm" data-open-room="${esc(r.id)}" data-open-tab="bingo">🎯 Bingo</button>
-        <button class="btn btn-soft-orange btn-sm" data-open-room="${esc(r.id)}" data-open-tab="bets">📈 Wetten</button>
+        <button class="btn btn-soft-mint btn-sm" data-open-room="${esc(r.id)}" data-open-tab="bingo">${ic('grid', 16)} Bingo</button>
+        <button class="btn btn-soft-orange btn-sm" data-open-room="${esc(r.id)}" data-open-tab="bets">${ic('trend', 16)} Wetten</button>
       </div>
     </div>
   `;
@@ -1729,10 +1765,10 @@ function renderLobbyScreen() {
     const previewGroups = state.rooms.length === 0
       ? `
         <div class="empty-state">
-          <div style="font-size:2rem;margin-bottom:8px">🎉</div>
+          <div class="card-icon-badge blue" style="margin:0 auto 10px;width:52px;height:52px;border-radius:50%">${ic('groups', 26)}</div>
           <strong>Noch keine Freundesgruppe</strong>
           <div class="muted" style="margin:6px 0 14px">Erstelle deine erste Gruppe für Bingo &amp; Wetten!</div>
-          <button class="btn btn-primary btn-sm" id="btn-new-group-empty">➕ Erste Gruppe erstellen</button>
+          <button class="btn btn-primary btn-sm" id="btn-new-group-empty">${ic('plus', 16)} Erste Gruppe erstellen</button>
         </div>
       `
       : state.rooms.slice(0, 4).map(renderCompactGroupRowHtml).join('');
@@ -1751,14 +1787,14 @@ function renderLobbyScreen() {
           </button>
         </div>
         <div class="quick-grid">
-          <button class="btn btn-sm" data-lobby-tab="games" style="background:#ffffff;color:#111114">🎮 Spiel starten</button>
-          <button class="btn btn-sm" id="btn-open-join-modal" style="background:rgba(0,0,0,0.32);border:1px solid rgba(255,255,255,0.25);color:#ffffff"># Beitreten</button>
+          <button class="btn btn-sm" data-lobby-tab="games" style="background:#ffffff;color:#111114">${ic('games', 17)} Spiel starten</button>
+          <button class="btn btn-sm" id="btn-open-join-modal" style="background:rgba(0,0,0,0.32);border:1px solid rgba(255,255,255,0.25);color:#ffffff">${ic('hash', 16)} Beitreten</button>
         </div>
       </div>
 
       <div class="section-header">
         <span class="section-title">Schnellzugriff</span>
-        ${state.rooms.length > 0 ? `<button style="color:var(--blue);font-weight:800;font-size:0.84rem" data-lobby-tab="groups">Verwalten</button>` : ''}
+        ${state.rooms.length > 0 ? `<button style="color:var(--blue);font-weight:800;font-size:0.86rem" data-lobby-tab="groups">Verwalten</button>` : ''}
       </div>
       <div class="stack-sm">${previewGroups}</div>
     `;
@@ -1772,32 +1808,35 @@ function renderLobbyScreen() {
 
     content = `
       <div>
-        <h2 style="margin:0;font-size:1.4rem;font-weight:800">Spiele starten</h2>
+        <h2 style="margin:0;font-size:1.45rem;font-weight:800">Spiele starten</h2>
         <div class="muted" style="margin-top:3px">Wähle ein Spiel für deine Gruppe oder starte eine neue Runde</div>
       </div>
 
-      <button class="card" id="btn-games-bingo" style="text-align:left;border-color:rgba(48,209,88,0.5);display:flex;align-items:center;gap:14px">
-        <div class="hero-mode-ic" style="width:52px;height:52px;border-radius:16px;background:var(--mint-bg);color:var(--mint);font-size:1.5rem">🎯</div>
-        <div style="flex:1">
-          <div style="font-size:1.1rem;font-weight:800">Party-Bingo</div>
+      <button class="card" id="btn-games-bingo" style="text-align:left;border-color:rgba(48,209,88,0.45);display:flex;align-items:center;gap:14px">
+        <div class="card-icon-badge mint lg">${ic('grid', 26)}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:1.08rem;font-weight:800">Party-Bingo</div>
           <div class="muted">2×2 bis 5×5 Felder wählen, eigene Insider eintragen &amp; live spielen</div>
         </div>
-        <span style="color:var(--mint);font-weight:800">→</span>
+        <span style="color:var(--mint);display:inline-flex">${ic('arrow', 18)}</span>
       </button>
 
-      <button class="card" id="btn-games-bets" style="text-align:left;border-color:rgba(255,159,10,0.5);display:flex;align-items:center;gap:14px">
-        <div class="hero-mode-ic" style="width:52px;height:52px;border-radius:16px;background:rgba(255,159,10,0.16);color:var(--orange);font-size:1.5rem">📈</div>
-        <div style="flex:1">
-          <div style="font-size:1.1rem;font-weight:800">Freunde-Wetten</div>
+      <button class="card" id="btn-games-bets" style="text-align:left;border-color:rgba(255,159,10,0.45);display:flex;align-items:center;gap:14px">
+        <div class="card-icon-badge orange lg">${ic('trend', 26)}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:1.08rem;font-weight:800">Freunde-Wetten</div>
           <div class="muted">Ja/Nein oder eigene Antworten – tippt mit Spiel-Coins gegeneinander</div>
         </div>
-        <span style="color:var(--orange);font-weight:800">→</span>
+        <span style="color:var(--orange);display:inline-flex">${ic('arrow', 18)}</span>
       </button>
 
       <div class="card stack-md">
-        <div>
-          <div style="font-weight:800">🔖 Deine gespeicherten Ideen (Account)</div>
-          <div class="muted" style="margin-top:2px">Bleiben in deinem Account gespeichert &amp; erscheinen in neuen Runden!</div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span style="color:var(--mint);display:inline-flex">${ic('bookmark', 20)}</span>
+          <div>
+            <div style="font-weight:800">Gespeicherte Ideen (Account)</div>
+            <div class="muted" style="margin-top:2px">Wird automatisch gespeichert &amp; in neuen Runden vorgeschlagen</div>
+          </div>
         </div>
         ${totalSaved === 0
           ? `<div class="muted">Noch nichts gespeichert — tippe einfach eigene Bingo-Felder oder Wettfragen ein!</div>`
@@ -1812,7 +1851,7 @@ function renderLobbyScreen() {
     const groupsHtml = state.rooms.length === 0
       ? `
         <div class="empty-state">
-          <div style="font-size:2rem;margin-bottom:8px">🎉</div>
+          <div class="card-icon-badge blue" style="margin:0 auto 10px;width:52px;height:52px;border-radius:50%">${ic('groups', 26)}</div>
           <strong>Noch keine Freundesgruppe</strong>
           <div class="muted" style="margin-top:6px">Erstelle eine neue Gruppe oder tritt mit einem #Code deiner Freunde bei!</div>
         </div>
@@ -1822,14 +1861,14 @@ function renderLobbyScreen() {
     content = `
       <div class="row-between">
         <div>
-          <h2 style="margin:0;font-size:1.4rem;font-weight:800">Deine Gruppen</h2>
+          <h2 style="margin:0;font-size:1.45rem;font-weight:800">Deine Gruppen</h2>
           <div class="muted">Alle Freundesgruppen mit Bingo &amp; Wetten</div>
         </div>
         <span class="code-chip">${state.rooms.length} aktiv</span>
       </div>
       <div class="quick-grid">
-        <button class="btn btn-primary" id="btn-new-group">➕ Neue Gruppe</button>
-        <button class="btn btn-soft" id="btn-open-join-modal"># Code eingeben</button>
+        <button class="btn btn-primary" id="btn-new-group">${ic('plus', 17)} Neue Gruppe</button>
+        <button class="btn btn-soft" id="btn-open-join-modal">${ic('hash', 16)} Code eingeben</button>
       </div>
       <div class="stack-md">${groupsHtml}</div>
     `;
@@ -1841,26 +1880,26 @@ function renderLobbyScreen() {
       <button id="btn-edit-nick-header" style="display:flex;align-items:center;gap:12px;text-align:left;min-width:0;flex:1">
         <div class="user-avatar">${esc(initialChar)}</div>
         <div style="min-width:0">
-          <div style="font-weight:800;font-size:1.02rem;display:flex;align-items:center;gap:6px">
+          <div style="font-weight:800;font-size:1.05rem;display:flex;align-items:center;gap:6px">
             <span>${esc(displayName)}</span>
-            <span style="color:var(--blue);font-size:0.85rem">✏️</span>
+            <span style="color:var(--blue);display:inline-flex">${ic('edit', 14)}</span>
           </div>
           <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(state.user?.email || 'PartyBingo & Bet')}</div>
         </div>
       </button>
-      <button class="icon-btn" id="btn-sign-out" title="Abmelden">🚪</button>
+      <button class="icon-btn" id="btn-sign-out" title="Abmelden" style="color:var(--text-sec)">${ic('logout', 19)}</button>
     </div>
     <div class="page-body">${content}</div>
     <nav class="floating-nav-wrap">
       <div class="floating-nav">
         <button class="nav-item ${state.lobbyTab === 'overview' ? 'active accent-blue' : ''}" data-lobby-tab="overview">
-          <span class="nav-ic">📊</span><span>Übersicht</span>
+          <span class="nav-ic">${ic('dashboard', 20)}</span><span>Übersicht</span>
         </button>
         <button class="nav-item ${state.lobbyTab === 'games' ? 'active accent-mint' : ''}" data-lobby-tab="games">
-          <span class="nav-ic">🎮</span><span>Spiele</span>
+          <span class="nav-ic">${ic('games', 20)}</span><span>Spiele</span>
         </button>
         <button class="nav-item ${state.lobbyTab === 'groups' ? 'active accent-orange' : ''}" data-lobby-tab="groups">
-          <span class="nav-ic">👥</span><span>Gruppen</span>
+          <span class="nav-ic">${ic('groups', 20)}</span><span>Gruppen</span>
         </button>
       </div>
     </nav>
@@ -1883,10 +1922,10 @@ function renderRoomScreen() {
 
   const winnersStrip = winners.length > 0 ? `
     <div class="bingo-strip">
-      <span class="bingo-strip-label">🏆 BINGO:</span>
+      <span class="bingo-strip-label" style="display:inline-flex;align-items:center;gap:5px">${ic('trophy', 15)} BINGO:</span>
       ${winners.map((w) => {
         const label = w.userId === state.user?.uid ? 'Du' : (w.userName || 'Freund');
-        return `<button class="winner-chip" data-inspect-winner="${esc(w.userId)}">${esc(label)} (${w.bingoLineCount}×) 👁️</button>`;
+        return `<button class="winner-chip" data-inspect-winner="${esc(w.userId)}">${esc(label)} (${w.bingoLineCount}×) ${ic('eye', 13)}</button>`;
       }).join('')}
     </div>
   ` : '';
@@ -1909,16 +1948,19 @@ function renderRoomScreen() {
     tabHtml = `
       <div class="card stack-md" style="border-color:rgba(48,209,88,0.35)">
         <div class="row-between">
-          <div style="min-width:0;flex:1" data-room-tab="bingo">
-            <strong style="font-size:1.05rem">🎯 Bingo</strong>
-            <div class="muted">${n}×${n} • ${checkedCount}/${totalCells} abgehakt</div>
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1" data-room-tab="bingo">
+            <div class="card-icon-badge mint">${ic('grid', 20)}</div>
+            <div style="min-width:0;flex:1">
+              <strong style="font-size:1.02rem;display:block">Bingo</strong>
+              <div class="muted">${n}×${n} • ${checkedCount}/${totalCells} abgehakt</div>
+            </div>
           </div>
-          <span class="code-chip" style="white-space:nowrap;flex-shrink:0;background:${isLocked ? 'var(--mint-bg)' : 'var(--blue-bg)'};color:${isLocked ? 'var(--mint)' : 'var(--blue)'}">
+          <span class="status-pill ${isLocked ? 'mint' : 'blue'}">
             ${isLocked ? 'Abgegeben' : `${filledCount}/${totalCells}`}
           </span>
         </div>
         <div style="display:grid;grid-template-columns:1.25fr 0.9fr 0.85fr;gap:8px">
-          <button class="btn btn-mint btn-sm" data-room-tab="bingo">▶ Spielen</button>
+          <button class="btn btn-mint btn-sm" data-room-tab="bingo">${ic('play', 14)} Spielen</button>
           <button class="btn btn-soft-gold btn-sm" data-open-reveal>Reveal</button>
           <button class="btn btn-soft-blue btn-sm" data-open-new-round>Neu</button>
         </div>
@@ -1926,18 +1968,24 @@ function renderRoomScreen() {
 
       <div class="card stack-md" style="border-color:rgba(10,132,255,0.35)">
         <div class="row-between">
-          <div style="min-width:0;flex:1" data-room-tab="bets">
-            <strong style="font-size:1.05rem">📈 Freunde-Wetten</strong>
-            <div class="muted">${openBets.length === 0 ? 'Noch keine offene Wette' : `${openBets.length} offen • Pot ${totalOpenPot} Coins`}</div>
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1" data-room-tab="bets">
+            <div class="card-icon-badge blue">${ic('trend', 20)}</div>
+            <div style="min-width:0;flex:1">
+              <strong style="font-size:1.02rem;display:block">Freunde-Wetten</strong>
+              <div class="muted">${openBets.length === 0 ? 'Noch keine offene Wette' : `${openBets.length} offen • Pot ${totalOpenPot} Coins`}</div>
+            </div>
           </div>
-          <button class="btn btn-primary btn-sm" id="btn-ov-new-bet" style="flex-shrink:0">➕ Wette</button>
+          <button class="btn btn-primary btn-sm" id="btn-ov-new-bet" style="flex-shrink:0">${ic('plus', 15)} Wette</button>
         </div>
         ${openBets.length > 0 ? `<div class="stack-sm">${openBets.slice(0, 2).map((b) => {
           const pot = resolvedBetOptions(b).reduce((s, o) => s + Number(o.totalCoins || 0), 0);
           return `
-            <button class="card" data-room-tab="bets" style="text-align:left;background:var(--bg);padding:11px 13px;border-radius:14px">
-              <div style="font-weight:700;font-size:0.9rem">${esc(b.question)}</div>
-              <div class="muted" style="font-size:0.76rem">Pot: ${pot} Coins • ${resolvedBetOptions(b).map((o) => esc(o.label)).join(' / ')}</div>
+            <button class="card" data-room-tab="bets" style="text-align:left;background:var(--bg);padding:11px 13px;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:10px">
+              <div style="min-width:0;flex:1">
+                <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(b.question)}</div>
+                <div class="muted" style="font-size:0.76rem">Pot: ${pot} Coins • ${resolvedBetOptions(b).map((o) => esc(o.label)).join(' / ')}</div>
+              </div>
+              <span style="color:var(--blue);display:inline-flex">${ic('arrow', 16)}</span>
             </button>
           `;
         }).join('')}</div>` : ''}
@@ -1946,19 +1994,19 @@ function renderRoomScreen() {
       <div class="card stack-md">
         <div class="row-between">
           <div>
-            <strong style="font-size:1.05rem">👥 Mitglieder</strong>
+            <strong style="font-size:1.02rem;display:block">Mitglieder</strong>
             <div class="muted">${lockedCount}/${Math.max(1, sortedMembers.length)} Boards abgegeben</div>
           </div>
-          <button style="color:var(--gold);font-weight:800;font-size:0.84rem;white-space:nowrap" data-room-tab="top">Rangliste</button>
+          <button style="color:var(--gold);font-weight:800;font-size:0.86rem;white-space:nowrap" data-room-tab="top">Rangliste</button>
         </div>
         <div class="chip-wrap">
           ${sortedMembers.map((m) => {
             const card = state.bingoCards.find((c) => c.userId === (m.uid || m.id));
             const isMe = (m.uid || m.id) === state.user?.uid;
-            return `<span class="idea-chip ${card?.locked ? 'mint' : isMe ? 'blue' : ''}">${esc(m.name || 'Spieler')}${isMe ? ' (Du)' : ''}${card?.locked ? ' 🔒' : ''}</span>`;
+            return `<span class="idea-chip ${card?.locked ? 'mint' : isMe ? 'blue' : ''}">${esc(m.name || 'Spieler')}${isMe ? ' (Du)' : ''}${card?.locked ? ` ${ic('lock', 13)}` : ''}</span>`;
           }).join('')}
         </div>
-        <button class="btn btn-soft btn-sm btn-block" id="btn-ov-share">📤 Freunde einladen (#${esc(room.code)})</button>
+        <button class="btn btn-soft btn-sm btn-block" id="btn-ov-share">${ic('share', 16)} Freunde einladen (#${esc(room.code)})</button>
       </div>
     `;
   } else if (state.roomTab === 'bingo') {
@@ -1975,14 +2023,14 @@ function renderRoomScreen() {
     const bannerHtml = myCard?.hasBingo ? `
       <div class="bingo-banner">
         <div class="bingo-banner-title">
-          ${isFullHouse ? '👑 FULL HOUSE! Unglaublich!' : `🎉 ${myCard.bingoLineCount}× BINGO geschafft!`}
+          ${isFullHouse ? 'FULL HOUSE! Unglaublich!' : `${myCard.bingoLineCount}× BINGO geschafft!`}
         </div>
         <div class="bingo-banner-sub">
           ${isFullHouse ? 'Alle Felder abgehakt! Deckt jetzt alle Boards auf oder startet die nächste Runde.' : 'Spiel einfach weiter für Doppel-Bingo oder Full House (+100 Coins pro neue Reihe)!'}
         </div>
         <div class="action-pill-row">
-          <button class="btn btn-soft-gold btn-sm" data-open-reveal>👁️ Reveal</button>
-          <button class="btn btn-primary btn-sm" data-open-new-round>🔁 Neue Runde</button>
+          <button class="btn btn-soft-gold btn-sm" data-open-reveal>${ic('eye', 16)} Reveal</button>
+          <button class="btn btn-primary btn-sm" data-open-new-round>${ic('refresh', 15)} Neue Runde</button>
         </div>
       </div>
     ` : '';
@@ -1992,7 +2040,7 @@ function renderRoomScreen() {
       const cls = isEmpty ? 'empty' : winSet.has(idx) ? 'winning' : cell.checked ? 'checked' : '';
       return `
         <button class="bingo-cell ${cls}" data-cell-idx="${idx}">
-          ${cell.checked && !isEmpty ? '<span class="bingo-cell-check">✓</span>' : ''}
+          ${cell.checked && !isEmpty ? `<span class="bingo-cell-check">${ic('check', 12)}</span>` : ''}
           <div class="bingo-cell-text">${isEmpty ? (isLocked ? '—' : '+ Tippen') : esc(cell.text)}</div>
         </button>
       `;
@@ -2003,13 +2051,13 @@ function renderRoomScreen() {
       : `
         ${state.editMode ? `
           <button class="btn btn-soft-blue btn-block" id="btn-exit-edit-back" style="justify-content:flex-start">
-            ← Zurück zum Spielen
+            ${ic('back', 17)} Zurück zum Spielen
           </button>
         ` : ''}
         <div class="card stack-sm" style="padding:12px">
           <div class="row-between">
-            <strong style="font-size:0.86rem">📐 Felder-Größe</strong>
-            <span class="code-chip" style="background:var(--mint-bg);color:var(--mint)">${n * n} Felder</span>
+            <strong style="font-size:0.86rem;display:inline-flex;align-items:center;gap:6px">${ic('grid', 15)} Felder-Größe</strong>
+            <span class="status-pill mint">${n * n} Felder</span>
           </div>
           <div class="size-picker-grid">
             ${[2, 3, 4, 5].map((sz) => `
@@ -2028,8 +2076,8 @@ function renderRoomScreen() {
       ${bannerHtml}
       ${lockOrEditHeaderHtml}
       <div class="action-pill-row">
-        <button class="btn btn-soft-gold btn-sm" data-open-reveal>👁️ ${room.boardsRevealed ? 'Boards ansehen' : 'Reveal'}</button>
-        <button class="btn btn-soft-blue btn-sm" data-open-new-round>🔁 Neue Runde</button>
+        <button class="btn btn-soft-gold btn-sm" data-open-reveal>${ic('eye', 16)} ${room.boardsRevealed ? 'Boards ansehen' : 'Reveal'}</button>
+        <button class="btn btn-soft-blue btn-sm" data-open-new-round>${ic('refresh', 15)} Neue Runde</button>
       </div>
       <div class="card stack-md">
         <div class="row-between">
@@ -2039,14 +2087,14 @@ function renderRoomScreen() {
           </div>
           ${isLocked ? '' : `
             <button class="btn ${state.editMode ? 'btn-soft-blue' : 'btn-soft'} btn-sm" id="btn-toggle-edit">
-              ${state.editMode ? '← Zurück' : '✏️ Ändern'}
+              ${state.editMode ? `${ic('back', 15)} Zurück` : `${ic('edit', 15)} Ändern`}
             </button>
           `}
         </div>
         <div class="bingo-grid grid-${n}" style="grid-template-columns:repeat(${n},1fr)">
           ${gridHtml}
         </div>
-        ${isLocked ? '' : `<button class="btn btn-soft-mint btn-sm btn-block" id="btn-open-autofit">✨ Alle Felder neu füllen (2×2–5×5)</button>`}
+        ${isLocked ? '' : `<button class="btn btn-soft-mint btn-sm btn-block" id="btn-open-autofit">${ic('sparkles', 16)} Alle Felder neu füllen (2×2–5×5)</button>`}
       </div>
     `;
   } else if (state.roomTab === 'bets') {
@@ -2056,14 +2104,14 @@ function renderRoomScreen() {
           <strong style="color:var(--gold)">Coins knapp!</strong>
           <div class="muted">Hol dir kostenlos +500 Spiel-Coins.</div>
         </div>
-        <button class="btn btn-gold btn-sm" id="btn-quick-refill">+500 🪙</button>
+        <button class="btn btn-gold btn-sm" id="btn-quick-refill">+500 ${ic('coin', 15)}</button>
       </div>
     ` : '';
 
     const betsHtml = state.bets.length === 0
       ? `
         <div class="empty-state">
-          <div style="font-size:2rem;margin-bottom:8px">📈</div>
+          <div class="card-icon-badge blue" style="margin:0 auto 10px;width:52px;height:52px;border-radius:50%">${ic('trend', 24)}</div>
           <strong>Noch keine Wetten offen</strong>
           <div class="muted" style="margin-top:6px">Erstelle die erste Freunde-Wette für "${esc(room.name)}"!</div>
         </div>
@@ -2079,8 +2127,8 @@ function renderRoomScreen() {
             return `
               <button class="option-btn ${isWin ? 'winner' : ''}" ${isOpen ? `data-bet-id="${esc(bet.id)}" data-opt-id="${esc(o.id)}" data-opt-label="${esc(o.label)}"` : 'disabled'}>
                 <div class="option-top">
-                  <span>${isWin ? '🏆 ' : ''}${esc(o.label)}</span>
-                  <span style="color:${isWin ? 'var(--mint)' : 'var(--blue)'}">${pct}% • ${Number(o.totalCoins || 0)} 🪙</span>
+                  <span style="display:inline-flex;align-items:center;gap:5px">${isWin ? ic('trophy', 14) : ''}${esc(o.label)}</span>
+                  <span style="color:${isWin ? 'var(--mint)' : 'var(--blue)'}">${pct}% • ${Number(o.totalCoins || 0)} Coins</span>
                 </div>
                 <div class="option-bar-track"><div class="option-bar-fill" style="width:${pct}%"></div></div>
               </button>
@@ -2090,7 +2138,7 @@ function renderRoomScreen() {
           const picksHtml = wagers.length > 0 ? `
             <div class="friend-picks">
               ${wagers.map((w) => `
-                <span class="pick-pill"><strong>${esc(w.userName || 'Freund')}</strong>: ${esc(w.optionLabel || w.option)} (${w.amount} 🪙)</span>
+                <span class="pick-pill"><strong>${esc(w.userName || 'Freund')}</strong>: ${esc(w.optionLabel || w.option)} (${w.amount})</span>
               `).join('')}
             </div>
           ` : '';
@@ -2107,7 +2155,7 @@ function renderRoomScreen() {
               ${isOpen ? `
                 <div class="row-between">
                   <span class="muted">Tippe eine Option zum Setzen</span>
-                  <button class="btn btn-soft-mint btn-sm" data-open-resolve="${esc(bet.id)}">⚖️ Auflösen</button>
+                  <button class="btn btn-soft-mint btn-sm" data-open-resolve="${esc(bet.id)}">${ic('check', 15)} Auflösen</button>
                 </div>
               ` : ''}
             </div>
@@ -2116,7 +2164,7 @@ function renderRoomScreen() {
 
     tabHtml = `
       ${lowCoinsBanner}
-      <button class="btn btn-primary btn-block" id="btn-open-create-bet">➕ Neue Wette erstellen</button>
+      <button class="btn btn-primary btn-block" id="btn-open-create-bet">${ic('plus', 17)} Neue Wette erstellen</button>
       <div class="stack-md">${betsHtml}</div>
     `;
   } else {
@@ -2139,7 +2187,7 @@ function renderRoomScreen() {
                 <strong>${esc(m.name || 'Spieler')}${(m.uid || m.id) === state.user?.uid ? ' (Du)' : ''}</strong>
                 <div class="muted">${bingos}× Bingo • ${Number(m.wins || 0)} Wett-Siege</div>
               </div>
-              <div class="coin-pill">🪙 ${Number(m.coins || 0)}</div>
+              <div class="coin-pill">${ic('coin', 14)} ${Number(m.coins || 0)}</div>
             </div>
           `;
         }).join('')}
@@ -2150,33 +2198,36 @@ function renderRoomScreen() {
   return `
     <header class="topbar">
       <div class="topbar-left">
-        <button class="icon-btn" id="btn-back-lobby" aria-label="Zurück">←</button>
+        <button class="icon-btn-flat" id="btn-back-lobby" aria-label="Zurück">${ic('back', 22)}</button>
         <div style="min-width:0;flex:1">
-          <div class="topbar-title" id="btn-title-settings">${esc(room.name)}</div>
+          <div class="topbar-title-row" id="btn-title-settings">
+            <span class="topbar-title">${esc(room.name)}</span>
+            <span style="color:var(--blue);display:inline-flex;flex-shrink:0">${ic('edit', 13)}</span>
+          </div>
           <div class="topbar-sub">
-            <button class="code-chip" id="btn-copy-code">#${esc(room.code)} 📋</button>
-            <span>Runde ${roundNum} • ${playerCount} Spieler</span>
+            <button class="code-chip" id="btn-copy-code">#${esc(room.code)} ${ic('copy', 11)}</button>
+            <span class="topbar-meta">Runde ${roundNum} • ${playerCount} Spieler</span>
           </div>
         </div>
       </div>
-      <button class="coin-pill" id="btn-open-settings">🪙 ${myCoins}</button>
-      <button class="icon-btn" id="btn-open-settings-gear" aria-label="Einstellungen">⚙️</button>
+      <button class="coin-pill" id="btn-open-settings">${ic('coin', 15)} ${myCoins}</button>
+      <button class="icon-btn-flat" id="btn-open-settings-gear" aria-label="Einstellungen" style="color:var(--text-sec)">${ic('settings', 21)}</button>
     </header>
     ${winnersStrip}
     <div class="page-body">${tabHtml}</div>
     <nav class="floating-nav-wrap">
       <div class="floating-nav">
         <button class="nav-item ${state.roomTab === 'overview' ? 'active accent-blue' : ''}" data-room-tab="overview">
-          <span class="nav-ic">📊</span><span>Übersicht</span>
+          <span class="nav-ic">${ic('dashboard', 20)}</span><span>Übersicht</span>
         </button>
         <button class="nav-item ${state.roomTab === 'bingo' ? 'active accent-mint' : ''}" data-room-tab="bingo">
-          <span class="nav-ic">🎯</span><span>Bingo</span>
+          <span class="nav-ic">${ic('grid', 20)}</span><span>Bingo</span>
         </button>
         <button class="nav-item ${state.roomTab === 'bets' ? 'active accent-orange' : ''}" data-room-tab="bets">
-          <span class="nav-ic">📈</span><span>Wetten</span>
+          <span class="nav-ic">${ic('trend', 20)}</span><span>Wetten</span>
         </button>
         <button class="nav-item ${state.roomTab === 'top' ? 'active accent-gold' : ''}" data-room-tab="top">
-          <span class="nav-ic">🏆</span><span>Top</span>
+          <span class="nav-ic">${ic('trophy', 20)}</span><span>Top</span>
         </button>
       </div>
     </nav>
