@@ -6,6 +6,9 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
   signOut
 } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
 import {
@@ -51,6 +54,7 @@ const state = {
   nickname: localStorage.getItem('pb_nickname') || '',
   installBannerDismissed: localStorage.getItem('pb_install_dismissed') === '1',
   deferredInstallPrompt: null,
+  emailAuthMode: 'login', // 'login' | 'register'
 
   // Navigation
   screen: 'lobby', // 'lobby' | 'room'
@@ -259,6 +263,44 @@ async function handleGoogleSignIn() {
       return;
     }
     showToast(`Anmeldung fehlgeschlagen: ${err?.message || err}`, 'red');
+  }
+}
+
+async function handleEmailAuth(email, password, displayName, isRegister) {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return showToast('Bitte eine gültige E-Mail-Adresse eingeben.', 'red');
+  }
+  if (!password || password.length < 6) {
+    return showToast('Das Passwort muss mindestens 6 Zeichen lang sein.', 'red');
+  }
+
+  try {
+    if (isRegister) {
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+      const cleanName = (displayName || '').trim() || cleanEmail.split('@')[0];
+      await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+      state.nickname = cleanName;
+      localStorage.setItem('pb_nickname', cleanName);
+      showToast(`Willkommen, ${cleanName}!`, 'mint');
+    } else {
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
+      showToast('Erfolgreich angemeldet!', 'mint');
+    }
+  } catch (err) {
+    console.error('Email auth error:', err);
+    const code = err?.code || '';
+    if (code === 'auth/operation-not-allowed') {
+      showToast('Aktiviere in der Firebase Console → Authentication → Sign-in method einmal „E-Mail/Passwort“.', 'red');
+    } else if (code === 'auth/email-already-in-use') {
+      showToast('Diese E-Mail existiert schon – wechsle einfach auf „Anmelden“.', 'red');
+    } else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      showToast('E-Mail oder Passwort stimmt nicht (oder erst neu registrieren).', 'red');
+    } else if (code === 'auth/weak-password') {
+      showToast('Passwort zu schwach – mindestens 6 Zeichen wählen.', 'red');
+    } else {
+      showToast(`Login fehlgeschlagen: ${err?.message || err}`, 'red');
+    }
   }
 }
 
@@ -1340,19 +1382,47 @@ function renderInstallBanner() {
 }
 
 function renderAuthScreen() {
+  const isReg = state.emailAuthMode === 'register';
   return `
     ${renderInstallBanner()}
-    <div class="auth-screen">
+    <div class="auth-screen" style="min-height:auto;padding-top:28px;padding-bottom:36px">
       <img src="./icon-180.png" alt="PartyBingo &amp; Bet" class="auth-icon" />
       <div class="auth-title">PartyBingo &amp; Bet</div>
       <div class="auth-sub">
         Spiele Custom Auto-Fit Bingo &amp; private Freunde-Wetten live zusammen mit Android &amp; iPhone.
       </div>
-      <button class="google-btn" id="btn-google-signin">
+      <button class="google-btn" id="btn-google-signin" style="width:100%;max-width:340px">
         <span>🔐</span>
         <span>Mit Google anmelden</span>
       </button>
-      <div class="muted" style="margin-top:6px;max-width:300px">
+
+      <div class="muted" style="margin:6px 0 2px;font-weight:700">— oder mit E-Mail (ohne Google) —</div>
+
+      <form id="email-auth-form" class="card stack-sm" style="width:100%;max-width:340px;text-align:left">
+        <div class="quick-grid">
+          <button type="button" class="btn ${!isReg ? 'btn-primary' : 'btn-soft'} btn-sm" id="btn-mode-login">Anmelden</button>
+          <button type="button" class="btn ${isReg ? 'btn-mint' : 'btn-soft'} btn-sm" id="btn-mode-register">Neu registrieren</button>
+        </div>
+        ${isReg ? `
+          <div>
+            <label class="field-label">Dein Name (Nickname)</label>
+            <input id="auth-name" class="input" type="text" placeholder="z. B. Lena" autocomplete="name" />
+          </div>
+        ` : ''}
+        <div>
+          <label class="field-label">E-Mail-Adresse</label>
+          <input id="auth-email" class="input" type="email" placeholder="name@icloud.com" autocomplete="email" required />
+        </div>
+        <div>
+          <label class="field-label">Passwort (mind. 6 Zeichen)</label>
+          <input id="auth-password" class="input" type="password" placeholder="••••••" autocomplete="${isReg ? 'new-password' : 'current-password'}" required />
+        </div>
+        <button type="submit" class="btn ${isReg ? 'btn-mint' : 'btn-primary'} btn-block" style="margin-top:4px">
+          ${isReg ? 'Konto erstellen & loslegen' : 'Mit E-Mail anmelden'}
+        </button>
+      </form>
+
+      <div class="muted" style="margin-top:4px;max-width:320px">
         Gleiche Gruppen &amp; Live-Sync wie in der Android-App.
       </div>
     </div>
@@ -1711,6 +1781,22 @@ function bindScreenEvents() {
   });
 
   document.getElementById('btn-google-signin')?.addEventListener('click', handleGoogleSignIn);
+
+  document.getElementById('btn-mode-login')?.addEventListener('click', () => {
+    state.emailAuthMode = 'login';
+    render();
+  });
+  document.getElementById('btn-mode-register')?.addEventListener('click', () => {
+    state.emailAuthMode = 'register';
+    render();
+  });
+  document.getElementById('email-auth-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const email = document.getElementById('auth-email')?.value || '';
+    const password = document.getElementById('auth-password')?.value || '';
+    const name = document.getElementById('auth-name')?.value || '';
+    handleEmailAuth(email, password, name, state.emailAuthMode === 'register');
+  });
 
   // Lobby events
   document.querySelectorAll('[data-lobby-tab]').forEach((b) => {
