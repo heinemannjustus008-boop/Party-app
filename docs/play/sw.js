@@ -1,12 +1,13 @@
-const CACHE_NAME = 'partybingo-pwa-v12';
+const CACHE_NAME = 'partybingo-pwa-v13';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=12',
-  './app.js?v=12',
-  './manifest.json',
-  './icon-180.png',
-  './icon-512.png'
+  './styles.css?v=13',
+  './app.js?v=13',
+  './manifest.json?v=13',
+  './icon-180.png?v=13',
+  './icon-512.png?v=13',
+  './hero.jpg?v=13'
 ];
 
 self.addEventListener('install', (event) => {

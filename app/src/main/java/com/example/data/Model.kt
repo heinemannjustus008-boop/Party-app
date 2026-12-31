@@ -27,6 +27,16 @@ data class UserSavedIdeas(
 
 @Keep
 @IgnoreExtraProperties
+data class PartyReaction(
+    val emoji: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val nonce: String = "",
+    val sentAt: Long = 0L
+)
+
+@Keep
+@IgnoreExtraProperties
 data class Room(
     @DocumentId val id: String = "",
     val name: String = "",
@@ -39,6 +49,7 @@ data class Room(
     val customPool: List<String> = emptyList(),
     val roundNumber: Int = 1,
     val boardsRevealed: Boolean = false,
+    val latestReaction: PartyReaction? = null,
     @ServerTimestamp val createdAt: Date? = null
 )
 
@@ -90,6 +101,7 @@ data class Bet(
     val createdBy: String = "",
     val createdByName: String = "",
     @ServerTimestamp val createdAt: Date? = null,
+    val closesAt: Long = 0L, // epoch ms when betting closes; 0L = no time limit
     val status: String = "open", // open, resolved
     val outcome: String? = null, // winning optionId
     val outcomeLabel: String? = null,
@@ -106,6 +118,12 @@ data class Bet(
     }
 
     fun totalPool(): Int = resolvedOptions().sumOf { it.totalCoins }
+
+    fun isTimeExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
+        closesAt > 0L && nowMs >= closesAt
+
+    fun isBettingOpen(nowMs: Long = System.currentTimeMillis()): Boolean =
+        status == "open" && !isTimeExpired(nowMs)
 }
 
 @Keep

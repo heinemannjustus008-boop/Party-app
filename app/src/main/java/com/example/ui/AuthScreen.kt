@@ -23,8 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -36,7 +34,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -54,7 +51,7 @@ fun AuthScreen(
     isLoading: Boolean
 ) {
     val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_hero_party_market_1798300716177)
+        painterResource(R.drawable.hero_oled_party)
     } else null
 
     var isRegisterMode by rememberSaveable { mutableStateOf(false) }
@@ -76,26 +73,6 @@ fun AuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(ElectricViolet.copy(alpha = 0.22f), Color.Transparent),
-                        center = Offset(size.width * 0.2f, size.height * 0.06f),
-                        radius = size.width * 0.72f
-                    ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.2f, size.height * 0.06f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(IosPurple.copy(alpha = 0.16f), Color.Transparent),
-                        center = Offset(size.width * 0.85f, size.height * 0.16f),
-                        radius = size.width * 0.65f
-                    ),
-                    radius = size.width * 0.65f,
-                    center = Offset(size.width * 0.85f, size.height * 0.16f)
-                )
-            }
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .imePadding()
     ) {
@@ -103,81 +80,96 @@ fun AuthScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 18.dp)
-                .widthIn(max = 500.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .widthIn(max = 480.dp)
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Live Pill Badge
+            // Minimal OLED Hero Banner with overlaid brand mark
             Surface(
-                shape = CircleShape,
-                color = ElectricVioletContainer.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.45f))
+                shape = RoundedCornerShape(24.dp),
+                color = ObsidianSurface,
+                border = BorderStroke(1.dp, ObsidianBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(164.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AsyncImage(
+                        model = R.drawable.hero_oled_party,
+                        contentDescription = "PartyBingo & Wetten",
+                        placeholder = previewPainter,
+                        error = previewPainter,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // Crisp left scrim for razor-sharp typography readability
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(NeonMint)
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        ObsidianBg.copy(alpha = 0.92f),
+                                        ObsidianBg.copy(alpha = 0.45f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
                     )
-                    Text(
-                        text = "LIVE MIT FREUNDEN • ANDROID & WEB",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = MonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        letterSpacing = 0.8.sp
-                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = ObsidianCard.copy(alpha = 0.9f),
+                            border = BorderStroke(1.dp, NeonMint.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(NeonMint)
+                                )
+                                Text(
+                                    text = "LIVE • ANDROID & WEB",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NeonMint,
+                                    letterSpacing = 0.6.sp
+                                )
+                            }
+                        }
+                        Text(
+                            text = "PartyBingo",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Bingo. Wetten. Live-Crew.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
                 }
             }
 
-            // Compact Hero Card
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = ObsidianSurface,
-                border = BorderStroke(
-                    1.dp,
-                    Brush.linearGradient(
-                        listOf(
-                            ElectricViolet.copy(alpha = 0.6f),
-                            NeonMint.copy(alpha = 0.4f),
-                            SolarGold.copy(alpha = 0.5f)
-                        )
-                    )
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(126.dp)
-            ) {
-                AsyncImage(
-                    model = R.drawable.img_hero_party_market_1798300716177,
-                    contentDescription = "PartyBingo & Bet",
-                    placeholder = previewPainter,
-                    error = previewPainter,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            Text(
-                text = "PartyBingo & Bet",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center
-            )
-
-            // E-Mail & Passwort Auth Card
+            // Minimal OLED Auth Card (E-Mail & Passwort)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
-                color = ObsidianCard,
+                color = ObsidianSurface,
                 border = BorderStroke(1.dp, ObsidianBorder)
             ) {
                 Column(
@@ -187,7 +179,7 @@ fun AuthScreen(
                     // Segmented Switch: Anmelden | Registrieren
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = ObsidianSurface,
+                        color = ObsidianBg,
                         border = BorderStroke(1.dp, ObsidianBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -229,7 +221,7 @@ fun AuthScreen(
                                 displayName = it
                                 if (errorMessage != null) onClearError()
                             },
-                            label = { Text("Name") },
+                            label = { Text("Spielername") },
                             placeholder = { Text("z. B. Max") },
                             leadingIcon = {
                                 Icon(Icons.Default.Person, contentDescription = null, tint = TextSecondary)
@@ -324,16 +316,16 @@ fun AuthScreen(
                             .fillMaxWidth()
                             .height(52.dp)
                             .testTag("email_auth_submit_button"),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(15.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NeonMint,
-                            contentColor = Color(0xFF04130A)
+                            contentColor = OnNeonMint
                         )
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = Color(0xFF04130A),
+                                modifier = Modifier.size(20.dp),
+                                color = OnNeonMint,
                                 strokeWidth = 2.5.dp
                             )
                         } else {
@@ -367,7 +359,7 @@ fun AuthScreen(
                 }
             }
 
-            // Divider
+            // Clean Divider
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -377,13 +369,14 @@ fun AuthScreen(
                 Text(
                     text = "ODER",
                     style = MaterialTheme.typography.labelSmall,
+                    fontFamily = MonoFontFamily,
                     color = TextMuted,
                     fontWeight = FontWeight.Bold
                 )
                 HorizontalDivider(modifier = Modifier.weight(1f), color = ObsidianBorder)
             }
 
-            // Google Sign-In CTA (Optional)
+            // Google Sign-In CTA
             OutlinedButton(
                 onClick = onSignInClicked,
                 enabled = !isLoading,
@@ -391,10 +384,10 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .height(52.dp)
                     .testTag("google_signin_button"),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(15.dp),
+                border = BorderStroke(1.dp, ObsidianBorderBright),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = ElectricVioletContainer.copy(alpha = 0.45f),
+                    containerColor = ObsidianSurface,
                     contentColor = TextPrimary
                 )
             ) {
@@ -402,7 +395,7 @@ fun AuthScreen(
                     imageVector = Icons.Default.LockOpen,
                     contentDescription = null,
                     tint = ElectricViolet,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(

@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,10 +12,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MonetizationOn
-import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -30,16 +29,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BingoCard
 import com.example.data.Member
+import com.example.data.Room
 import com.example.ui.theme.*
 
+/**
+ * Unified "Crew" Tab:
+ * Combines Invite Link Share, Live Readiness Progress, #1 Gold Leader Spotlight,
+ * Ranked Crew Members, and Gold/Mint Board Inspection in ONE clear view.
+ */
 @Composable
 fun LeaderboardTab(
+    room: Room,
     members: List<Member>,
     bingoCards: List<BingoCard>,
     currentUserId: String,
     boardsRevealed: Boolean = false,
     onRevealAllBoards: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var inspectedUserId by remember { mutableStateOf<String?>(null) }
 
     val mergedPlayers = remember(members, bingoCards) {
@@ -51,7 +58,7 @@ fun LeaderboardTab(
                     id = cid,
                     uid = cid,
                     name = card.userName.ifBlank { "Spieler" },
-                    coins = 1000,
+                    coins = room.startingCoins,
                     wins = 0,
                     bingos = card.bingoLineCount
                 )
@@ -63,75 +70,161 @@ fun LeaderboardTab(
         )
     }
 
+    val totalPlayers = mergedPlayers.size.coerceAtLeast(1)
+    val readyPlayers = bingoCards.count { card ->
+        card.locked || (card.cells.isNotEmpty() && card.cells.all { it.text.isNotBlank() })
+    }
+    val readyRatio = (readyPlayers.toFloat() / totalPlayers.toFloat()).coerceIn(0f, 1f)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 116.dp)
+        contentPadding = PaddingValues(top = 12.dp, bottom = 124.dp)
     ) {
-        // Gold Banner when all Boards have been Revealed
-        if (boardsRevealed) {
-            item {
-                Surface(
-                    onClick = onRevealAllBoards,
-                    shape = RoundedCornerShape(18.dp),
-                    color = SolarGoldContainer,
-                    border = BorderStroke(1.2.dp, SolarGold.copy(alpha = 0.7f)),
+        // 1-Tap Invite Friends Card
+        item {
+            Surface(
+                onClick = {
+                    val link = buildGroupInviteLink(room.code)
+                    val shareText = "Komm in meine PartyBingo-Gruppe \"${room.name}\"!\nLink: $link\nOder Code: #${room.code}"
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Freunde einladen"))
+                },
+                shape = RoundedCornerShape(18.dp),
+                color = ElectricVioletContainer.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("crew_invite_link_card")
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("leaderboard_revealed_banner")
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = SolarGold,
-                            modifier = Modifier.size(36.dp)
+                            color = ElectricViolet,
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Default.Visibility,
+                                    imageVector = Icons.Default.PersonAdd,
                                     contentDescription = null,
-                                    tint = OnSolarGold,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column {
                             Text(
-                                text = "Alle Boards aufgedeckt!",
+                                text = "Freunde einladen",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = SolarGold
-                            )
-                            Text(
-                                text = "Tippe auf ein Auge oder hier für die volle Galerie.",
-                                style = MaterialTheme.typography.bodySmall,
                                 color = TextPrimary
                             )
+                            Text(
+                                text = "Einladungs-Link teilen • #${room.code}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                color = ElectricViolet
+                            )
                         }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Teilen",
+                        tint = ElectricViolet,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        // Live Readiness Progress + Reveal Action
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianSurface,
+                border = BorderStroke(1.dp, if (boardsRevealed) SolarGold.copy(alpha = 0.6f) else ObsidianBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (boardsRevealed) "Alle Boards aufgedeckt" else "Live-Status • Runde ${room.roundNumber.coerceAtLeast(1)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (boardsRevealed) SolarGold else TextPrimary
+                        )
+                        Text(
+                            text = "$readyPlayers/$totalPlayers bereit",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = if (readyPlayers >= totalPlayers) NeonMint else TextSecondary
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { readyRatio },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape),
+                        color = if (boardsRevealed) SolarGold else NeonMint,
+                        trackColor = ObsidianCardElevated
+                    )
+                    OutlinedButton(
+                        onClick = onRevealAllBoards,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("crew_reveal_all_button")
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = null, tint = SolarGold, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = if (boardsRevealed) "Board-Galerie öffnen" else "Alle Boards aufdecken",
+                            color = SolarGold,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
                 }
             }
         }
 
-        // Leader Spotlight Card
+        // Leader #1 Gold Spotlight
         if (mergedPlayers.isNotEmpty()) {
             val leader = mergedPlayers.first()
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = ObsidianSurface,
                     border = BorderStroke(
-                        1.5.dp,
-                        Brush.linearGradient(listOf(SolarGold, ElectricViolet.copy(alpha = 0.6f)))
+                        1.2.dp,
+                        Brush.linearGradient(listOf(SolarGold, ElectricViolet.copy(alpha = 0.5f)))
                     )
                 ) {
                     Row(
@@ -139,35 +232,35 @@ fun LeaderboardTab(
                             .fillMaxWidth()
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(SolarGold.copy(alpha = 0.16f), Color.Transparent)
+                                    listOf(SolarGold.copy(alpha = 0.14f), Color.Transparent)
                                 )
                             )
-                            .padding(18.dp),
+                            .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Surface(
                                 shape = CircleShape,
                                 color = SolarGold,
-                                modifier = Modifier.size(46.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.EmojiEvents,
                                         contentDescription = null,
                                         tint = OnSolarGold,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
                             Column {
                                 Text(
-                                    text = "AKTUELLER #1",
+                                    text = "PLATZ #1",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = MonoFontFamily,
                                     color = SolarGold,
@@ -175,7 +268,7 @@ fun LeaderboardTab(
                                 )
                                 Text(
                                     text = leader.name.ifBlank { "Spieler" },
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = TextPrimary,
                                     maxLines = 1,
@@ -187,7 +280,7 @@ fun LeaderboardTab(
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = "${leader.coins}",
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineSmall,
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = SolarGold
@@ -204,17 +297,7 @@ fun LeaderboardTab(
             }
         }
 
-        item {
-            Text(
-                text = if (boardsRevealed)
-                    "Tippe auf das Auge eines Spielers, um sein Board anzusehen"
-                else
-                    "Boards der anderen bleiben bis zum Reveal geheim",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-        }
-
+        // Ranked Crew List
         itemsIndexed(mergedPlayers, key = { _, p -> p.uid.ifBlank { p.id } }) { index, player ->
             val uid = player.uid.ifBlank { player.id }
             val card = bingoCards.find { (it.userId.ifBlank { it.id }) == uid }
@@ -236,10 +319,10 @@ fun LeaderboardTab(
                     .clip(RoundedCornerShape(18.dp))
                     .clickable(enabled = card != null) { inspectedUserId = uid },
                 shape = RoundedCornerShape(18.dp),
-                color = if (isMe) ElectricVioletContainer.copy(alpha = 0.65f) else ObsidianCard,
+                color = if (isMe) ElectricVioletContainer.copy(alpha = 0.55f) else ObsidianSurface,
                 border = BorderStroke(
                     1.dp,
-                    if (isMe) ElectricViolet.copy(alpha = 0.7f) else ObsidianBorder
+                    if (isMe) ElectricViolet.copy(alpha = 0.65f) else ObsidianBorder
                 )
             ) {
                 Row(
@@ -256,7 +339,7 @@ fun LeaderboardTab(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = ObsidianSurface,
+                            color = ObsidianBg,
                             border = BorderStroke(1.dp, rankColor.copy(alpha = 0.5f)),
                             modifier = Modifier.size(38.dp)
                         ) {
@@ -282,11 +365,19 @@ fun LeaderboardTab(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "Bingo $checkedCount/$totalCells",
+                                    text = "$checkedCount/$totalCells",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontFamily = MonoFontFamily,
                                     color = TextSecondary
                                 )
+                                if (card?.locked == true && card.hasBingo.not()) {
+                                    Text(
+                                        text = "Bereit",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ElectricViolet
+                                    )
+                                }
                                 if (card?.hasBingo == true) {
                                     Text(
                                         text = "${card.bingoLineCount.coerceAtLeast(1)}× BINGO",
@@ -332,7 +423,7 @@ fun LeaderboardTab(
                             val eyeBg = when {
                                 boardsRevealed -> SolarGoldContainer
                                 canInspect -> NeonMintContainer
-                                else -> ObsidianSurface
+                                else -> ObsidianCard
                             }
                             val eyeTint = when {
                                 boardsRevealed -> SolarGold
@@ -366,7 +457,7 @@ fun LeaderboardTab(
         }
     }
 
-    // Friend Bingo Card Preview Dialog (respects boardsRevealed + quick player switcher!)
+    // Friend Bingo Card Preview Dialog
     val inspectedCard = inspectedUserId?.let { uid ->
         bingoCards.find { (it.userId.ifBlank { it.id }) == uid }
     }
@@ -403,9 +494,8 @@ fun LeaderboardTab(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(bingoCards, key = { it.userId.ifBlank { it.id } }) { other ->
                                 val otherUid = other.userId.ifBlank { other.id }
-                                val selected = otherUid == cid
                                 FilterChip(
-                                    selected = selected,
+                                    selected = otherUid == cid,
                                     onClick = { inspectedUserId = otherUid },
                                     label = {
                                         Text(
@@ -432,16 +522,10 @@ fun LeaderboardTab(
                             ) {
                                 Icon(Icons.Default.Lock, contentDescription = null, tint = SolarGold, modifier = Modifier.size(28.dp))
                                 Text(
-                                    text = "Dieses Board ist noch geheim!",
+                                    text = "Board noch geheim",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = "Sobald ihr auf „Reveal“ tippt, werden alle Boards der Gruppe aufgedeckt.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary,
                                     textAlign = TextAlign.Center
                                 )
                                 Button(
@@ -458,7 +542,7 @@ fun LeaderboardTab(
                                 ) {
                                     Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Alle Boards aufdecken", fontWeight = FontWeight.Bold)
+                                    Text("Alle aufdecken", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

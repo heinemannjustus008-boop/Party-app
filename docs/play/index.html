@@ -3,39 +3,40 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>PartyBingo &amp; Bet</title>
+  <title>PartyBingo &amp; Wetten</title>
 
-  <!-- iPhone Safari PWA & Standalone OLED Fullscreen -->
+  <!-- iPhone Safari PWA & Standalone Pure OLED Fullscreen -->
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="PartyBingo" />
-  <meta name="theme-color" content="#05060a" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
-  <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
-  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=13" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png?v=13" />
+  <link rel="manifest" href="./manifest.json?v=13" />
 
-  <!-- Matching Designer Typography (Space Grotesk + Plus Jakarta Sans + JetBrains Mono) -->
+  <!-- Matching Typography (Space Grotesk + Plus Jakarta Sans + JetBrains Mono) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" />
 
-  <link rel="stylesheet" href="./styles.css?v=12" />
+  <link rel="stylesheet" href="./styles.css?v=13" />
 </head>
 <body>
   <div id="app" class="app-shell">
     <div class="boot-screen">
-      <img src="./icon-180.png" alt="PartyBingo &amp; Bet" class="boot-icon" />
-      <div class="boot-title">PartyBingo &amp; Bet</div>
+      <img src="./icon-180.png?v=13" alt="PartyBingo" class="boot-icon" />
+      <div class="boot-title">PartyBingo</div>
       <div class="boot-sub">Lade…</div>
     </div>
   </div>
 
-  <!-- Confetti, Toast & Modal Roots -->
+  <!-- Live Floating Party Reactions, Confetti, Toast & Modal Roots -->
+  <div id="reaction-root" class="reaction-root" aria-hidden="true"></div>
   <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true" style="display:none"></canvas>
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
   <div id="modal-root"></div>
 
-  <script type="module" src="./app.js?v=12"></script>
+  <script type="module" src="./app.js?v=13"></script>
   <script>
     if ('serviceWorker' in navigator) {
       let reloaded = false;

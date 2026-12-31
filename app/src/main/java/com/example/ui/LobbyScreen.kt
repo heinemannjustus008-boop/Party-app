@@ -1,63 +1,72 @@
 package com.example.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.Room
 import com.example.data.UserSavedIdeas
 import com.example.ui.theme.*
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+private const val WEB_PLAY_URL = "https://heinemannjustus008-boop.github.io/Party-app/play/"
+
+fun buildGroupInviteLink(code: String): String = "${WEB_PLAY_URL}?join=${code.trim().uppercase()}"
+
+fun extractRoomCodeFromInput(raw: String): String {
+    val trimmed = raw.trim()
+    val joinMatch = Regex("[?&]join=([A-Za-z0-9]{4,10})", RegexOption.IGNORE_CASE).find(trimmed)
+    if (joinMatch != null) return joinMatch.groupValues[1].uppercase()
+    return trimmed.removePrefix("#").filter { it.isLetterOrDigit() }.uppercase()
+}
+
+/**
+ * Layer 1: Ultra-clear Single-Screen Home (Zero Lobby Tabs!).
+ * Immediate 2-second orientation:
+ * - Header (Brand + Profile Sheet)
+ * - 2 unmistakable actions: "+ Neue Gruppe" & "# Beitreten"
+ * - Active Groups Live Feed with direct 1-tap Bingo / Wetten jump pills & Share Invite Link
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LobbyScreen(
     currentUserId: String,
     displayName: String,
     userEmail: String,
     userRooms: List<Room>,
-    savedIdeas: UserSavedIdeas = UserSavedIdeas(),
-    defaultGridSize: Int = 3,
-    onUpdateDefaultGridSize: (Int) -> Unit = {},
-    onClearAllSavedIdeas: () -> Unit = {},
-    onRemoveSavedBingoIdea: (String) -> Unit = {},
-    onRemoveSavedBetQuestion: (String) -> Unit = {},
+    savedIdeas: UserSavedIdeas,
+    defaultGridSize: Int,
+    onUpdateDefaultGridSize: (Int) -> Unit,
+    onClearAllSavedIdeas: () -> Unit,
+    onRemoveSavedBingoIdea: (String) -> Unit,
+    onRemoveSavedBetQuestion: (String) -> Unit,
     onUpdateNickname: (String) -> Unit,
-    onStartQuickBingo: () -> Unit,
-    onStartQuickBets: () -> Unit,
     onCreateGroup: (groupName: String, startingCoins: Int) -> Unit,
     onRenameGroup: (roomId: String, newName: String) -> Unit,
     onLeaveGroup: (roomId: String) -> Unit,
@@ -65,808 +74,362 @@ fun LobbyScreen(
     onJoinRoom: (code: String) -> Unit,
     onRoomSelected: (room: Room, initialTab: Int) -> Unit,
     onSignOut: () -> Unit,
-    onDeleteAccount: () -> Unit = {}
+    onDeleteAccount: () -> Unit
 ) {
     val context = LocalContext.current
-    var selectedLobbyTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Übersicht (Left), 1 = Spiele (Center), 2 = Gruppen (Right)
-    var showJoinDialog by remember { mutableStateOf(false) }
+    val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.hero_oled_party) else null
+
     var showCreateGroupDialog by remember { mutableStateOf(false) }
-    var showProfileSheet by remember { mutableStateOf(false) }
+    var showJoinDialog by remember { mutableStateOf(false) }
+    var showAccountSheet by remember { mutableStateOf(false) }
     var showDeleteAccountConfirm by remember { mutableStateOf(false) }
-    var groupToRename by remember { mutableStateOf<Room?>(null) }
-    var renameInput by remember { mutableStateOf("") }
-    var groupToConfirmExit by remember { mutableStateOf<Room?>(null) }
-    var roomCodeInput by remember { mutableStateOf("") }
+
     var newGroupName by remember { mutableStateOf("") }
-    var newGroupCoins by remember { mutableStateOf("1000") }
-    var nicknameInput by remember(displayName) { mutableStateOf(displayName) }
+    var newGroupCoins by remember { mutableIntStateOf(1000) }
+    var joinCodeInput by remember { mutableStateOf("") }
 
-    val initialChar = displayName.firstOrNull()?.uppercase() ?: "P"
-    val totalSavedIdeas = savedIdeas.savedBingoItems.size + savedIdeas.savedBetQuestions.size
+    var roomToRename by remember { mutableStateOf<Room?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var roomToLeaveOrDelete by remember { mutableStateOf<Room?>(null) }
 
-    val navItems = remember {
-        listOf(
-            FloatingNavItem("Übersicht", Icons.Default.Dashboard, ElectricViolet, "nav_home_overview"),
-            FloatingNavItem("Spiele", Icons.Default.SportsEsports, NeonMint, "nav_home_games"),
-            FloatingNavItem("Gruppen", Icons.Default.Groups, SunsetOrange, "nav_home_groups")
-        )
+    fun shareInvite(room: Room) {
+        val link = buildGroupInviteLink(room.code)
+        val shareText = "Komm in meine PartyBingo-Gruppe \"${room.name}\"!\nLink: $link\nOder Code: #${room.code}"
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        context.startActivity(Intent.createChooser(intent, "Gruppe teilen"))
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianBg)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(ElectricViolet.copy(alpha = 0.16f), Color.Transparent),
-                        center = Offset(size.width * 0.22f, size.height * 0.04f),
-                        radius = size.width * 0.72f
-                    ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.22f, size.height * 0.04f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(IosPurple.copy(alpha = 0.12f), Color.Transparent),
-                        center = Offset(size.width * 0.85f, size.height * 0.10f),
-                        radius = size.width * 0.62f
-                    ),
-                    radius = size.width * 0.62f,
-                    center = Offset(size.width * 0.85f, size.height * 0.10f)
-                )
-            }
-    ) {
+    Scaffold(
+        containerColor = ObsidianBg,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .padding(innerPadding)
                 .padding(horizontal = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 116.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp)
         ) {
-            // 1. Clean Top Header: Brand/Greeting on Left, Profile Avatar on Right (No standalone Logout button)
+            // Minimal OLED Top Bar
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = "PartyBingo & Bet",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_foreground_img),
+                            contentDescription = "PartyBingo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
                         )
-                        Text(
-                            text = "Hi, $displayName",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column {
+                            Text(
+                                text = "PartyBingo",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = TextPrimary
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(NeonMint)
+                                )
+                                Text(
+                                    text = displayName.ifBlank { "Spieler" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
                     }
 
+                    // Profile Avatar Pill (48dp touch target)
                     Surface(
-                        onClick = {
-                            nicknameInput = displayName
-                            showProfileSheet = true
-                        },
+                        onClick = { showAccountSheet = true },
                         shape = CircleShape,
-                        color = ObsidianCard,
-                        border = BorderStroke(1.5.dp, ElectricViolet.copy(alpha = 0.55f)),
+                        color = ObsidianSurface,
+                        border = BorderStroke(1.dp, ObsidianBorderBright),
                         modifier = Modifier
                             .size(48.dp)
-                            .testTag("open_profile_button")
+                            .testTag("home_profile_button")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(2.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(listOf(HeroStart, IosPurple))
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = initialChar,
-                                style = MaterialTheme.typography.titleMedium,
+                                text = displayName.trim().firstOrNull()?.uppercase() ?: "P",
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
+                                color = ElectricViolet
                             )
                         }
                     }
                 }
             }
 
-            when (selectedLobbyTab) {
-                // =============================================================
-                // TAB 0 (LEFT): ÜBERSICHT (Compact, calm, zero duplication)
-                // =============================================================
-                0 -> {
-                    // Compact Glossy Hero Card (Stats + Join/Create — games live in Spiele tab)
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                            modifier = Modifier.fillMaxWidth()
+            // Immediate 2-Button Action Row: Neue Gruppe | Beitreten
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            newGroupName = ""
+                            newGroupCoins = 1000
+                            showCreateGroupDialog = true
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ElectricViolet,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .height(54.dp)
+                            .testTag("home_new_group_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Neue Gruppe",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            joinCodeInput = ""
+                            showJoinDialog = true
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, ObsidianBorderBright),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = ObsidianSurface,
+                            contentColor = TextPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .height(54.dp)
+                            .testTag("home_join_code_button")
+                    ) {
+                        Icon(Icons.Default.Tag, contentDescription = null, tint = NeonMint, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Beitreten",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Section Header when groups exist
+            if (userRooms.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "DEINE GRUPPEN",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = TextMuted,
+                            letterSpacing = 1.sp
+                        )
+                        Text(
+                            text = "${userRooms.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = ElectricViolet
+                        )
+                    }
+                }
+
+                items(userRooms, key = { it.id }) { room ->
+                    HomeGroupCard(
+                        room = room,
+                        isHost = room.createdBy == currentUserId,
+                        onOpenBingo = { onRoomSelected(room, 0) },
+                        onOpenWetten = { onRoomSelected(room, 1) },
+                        onShareInvite = { shareInvite(room) },
+                        onRequestRename = {
+                            roomToRename = room
+                            renameInput = room.name
+                        },
+                        onRequestLeaveOrDelete = { roomToLeaveOrDelete = room }
+                    )
+                }
+            } else {
+                // Clean Minimal OLED Empty State with bespoke Hero Art
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = ObsidianSurface,
+                        border = BorderStroke(1.dp, ObsidianBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = listOf(HeroStart, HeroMid, HeroEnd)
+                                    .height(172.dp)
+                            ) {
+                                AsyncImage(
+                                    model = R.drawable.hero_oled_party,
+                                    contentDescription = "PartyBingo Vorschau",
+                                    placeholder = previewPainter,
+                                    error = previewPainter,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color.Transparent,
+                                                    ObsidianSurface
+                                                )
+                                            )
                                         )
-                                    )
-                                    .drawBehind {
-                                        drawCircle(
-                                            color = Color.White.copy(alpha = 0.14f),
-                                            radius = size.width * 0.34f,
-                                            center = Offset(size.width * 0.94f, size.height * 0.08f)
-                                        )
-                                    }
-                                    .padding(18.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    Text(
-                                        text = "Bereit für deine Runde?",
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Surface(
-                                            onClick = { selectedLobbyTab = 2 },
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = Color.Black.copy(alpha = 0.28f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                Text(
-                                                    text = "${userRooms.size}",
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    fontFamily = MonoFontFamily,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = NeonMint
-                                                )
-                                                Text(
-                                                    text = if (userRooms.size == 1) "Gruppe" else "Gruppen",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = Color.White.copy(alpha = 0.88f),
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                        Surface(
-                                            onClick = { selectedLobbyTab = 1 },
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = Color.Black.copy(alpha = 0.28f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                Text(
-                                                    text = "$totalSavedIdeas",
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    fontFamily = MonoFontFamily,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = SolarGold
-                                                )
-                                                Text(
-                                                    text = "Ideen",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = Color.White.copy(alpha = 0.88f),
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Surface(
-                                            onClick = { selectedLobbyTab = 1 },
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = Color.White,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                                .testTag("overview_start_game_btn")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize(),
-                                                horizontalArrangement = Arrangement.Center,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(Icons.Default.SportsEsports, contentDescription = null, tint = Color(0xFF111114), modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text("Spiel starten", fontWeight = FontWeight.ExtraBold, color = Color(0xFF111114), maxLines = 1)
-                                            }
-                                        }
-                                        Surface(
-                                            onClick = { showJoinDialog = true },
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = Color.Black.copy(alpha = 0.32f),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                                .testTag("join_room_fab")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize(),
-                                                horizontalArrangement = Arrangement.Center,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(Icons.Default.Tag, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(5.dp))
-                                                Text("Beitreten", fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
-                                            }
-                                        }
-                                    }
-                                }
+                                )
                             }
-                        }
-                    }
-
-                    // Compact "Deine aktiven Gruppen" list (tap to jump straight in — full management lives in Gruppen tab)
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Schnellzugriff",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = TextPrimary
-                            )
-                            if (userRooms.isNotEmpty()) {
-                                TextButton(onClick = { selectedLobbyTab = 2 }) {
-                                    Text("Verwalten", color = ElectricViolet, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    if (userRooms.isEmpty()) {
-                        item {
-                            EmptyGroupsCard(onCreateGroupClick = { showCreateGroupDialog = true })
-                        }
-                    } else {
-                        items(userRooms.take(4), key = { "ov_${it.id}" }) { room ->
-                            CompactGroupRow(
-                                room = room,
-                                onClick = { onRoomSelected(room, 0) }
-                            )
-                        }
-                    }
-                }
-
-                // =============================================================
-                // TAB 1 (CENTER): SPIELE
-                // =============================================================
-                1 -> {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "Spiele starten",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Wähle ein Spiel für deine Gruppe oder starte eine neue Runde",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-
-                    // Big Bingo Launch Card
-                    item {
-                        Surface(
-                            onClick = onStartQuickBingo,
-                            shape = RoundedCornerShape(24.dp),
-                            color = ObsidianCard,
-                            border = BorderStroke(1.2.dp, NeonMint.copy(alpha = 0.55f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("games_tab_bingo_card")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = NeonMintContainer,
-                                    modifier = Modifier.size(56.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.GridOn, contentDescription = null, tint = NeonMint, modifier = Modifier.size(28.dp))
-                                    }
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("Party-Bingo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
-                                    Text(
-                                        text = "2×2 bis 5×5 Felder wählen, eigene Insider eintragen & live spielen",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = NeonMint)
-                            }
-                        }
-                    }
-
-                    // Big Wetten Launch Card
-                    item {
-                        Surface(
-                            onClick = onStartQuickBets,
-                            shape = RoundedCornerShape(24.dp),
-                            color = ObsidianCard,
-                            border = BorderStroke(1.2.dp, SunsetOrange.copy(alpha = 0.55f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("start_quick_bets_card")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = SunsetOrange.copy(alpha = 0.16f),
-                                    modifier = Modifier.size(56.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.TrendingUp, contentDescription = null, tint = SunsetOrange, modifier = Modifier.size(28.dp))
-                                    }
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("Freunde-Wetten", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
-                                    Text(
-                                        text = "Ja/Nein oder eigene Antworten – tippt mit Spiel-Coins gegeneinander",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = SunsetOrange)
-                            }
-                        }
-                    }
-
-                    // Account Saved Ideas Library (persisted across all groups & future games!)
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = ObsidianCard,
-                            border = BorderStroke(1.dp, ObsidianBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 18.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Default.Bookmark, contentDescription = null, tint = NeonMint, modifier = Modifier.size(20.dp))
-                                    Column {
-                                        Text(
-                                            text = "Deine gespeicherten Ideen (Account)",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = TextPrimary
-                                        )
-                                        Text(
-                                            text = "Wird automatisch gespeichert & in neuen Runden vorgeschlagen",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextSecondary
-                                        )
-                                    }
-                                }
-
-                                if (savedIdeas.savedBingoItems.isEmpty() && savedIdeas.savedBetQuestions.isEmpty()) {
-                                    Text(
-                                        text = "Noch nichts gespeichert — sobald du eigene Bingo-Felder oder Wettfragen eintippst, bleiben sie hier in deinem Account!",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextMuted
-                                    )
-                                } else {
-                                    if (savedIdeas.savedBingoItems.isNotEmpty()) {
-                                        Text(
-                                            text = "Bingo-Ideen (${savedIdeas.savedBingoItems.size})",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = NeonMint
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            savedIdeas.savedBingoItems.take(20).forEach { idea ->
-                                                InputChip(
-                                                    selected = false,
-                                                    onClick = { onRemoveSavedBingoIdea(idea) },
-                                                    label = { Text(idea, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                    trailingIcon = {
-                                                        Icon(Icons.Default.Close, contentDescription = "Entfernen", modifier = Modifier.size(14.dp))
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (savedIdeas.savedBetQuestions.isNotEmpty()) {
-                                        Text(
-                                            text = "Wettfragen (${savedIdeas.savedBetQuestions.size})",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = ElectricViolet
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            savedIdeas.savedBetQuestions.take(15).forEach { q ->
-                                                InputChip(
-                                                    selected = false,
-                                                    onClick = { onRemoveSavedBetQuestion(q) },
-                                                    label = { Text(q, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                    trailingIcon = {
-                                                        Icon(Icons.Default.Close, contentDescription = "Entfernen", modifier = Modifier.size(14.dp))
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // =============================================================
-                // TAB 2 (RIGHT): GRUPPEN
-                // =============================================================
-                2 -> {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Deine Gruppen",
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = TextPrimary
-                                    )
-                                    Text(
-                                        text = "Alle Freundesgruppen mit Bingo & Wetten",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = ElectricVioletContainer,
-                                    border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.4f))
-                                ) {
-                                    Text(
-                                        text = "${userRooms.size} aktiv",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = MonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ElectricViolet,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
+                                Text(
+                                    text = "Starte deine erste Runde",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "Erstelle eine Gruppe, teile den Link und spielt sofort Bingo & Wetten in Echtzeit.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary
+                                )
                                 Button(
-                                    onClick = { showCreateGroupDialog = true },
-                                    shape = RoundedCornerShape(16.dp),
+                                    onClick = {
+                                        newGroupName = ""
+                                        newGroupCoins = 1000
+                                        showCreateGroupDialog = true
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = ElectricViolet,
-                                        contentColor = Color.White
+                                        containerColor = NeonMint,
+                                        contentColor = OnNeonMint
                                     ),
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .fillMaxWidth()
                                         .height(50.dp)
-                                        .testTag("create_group_button")
+                                        .testTag("empty_start_group_button")
                                 ) {
-                                    Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Neue Gruppe", fontWeight = FontWeight.Bold)
-                                }
-                                OutlinedButton(
-                                    onClick = { showJoinDialog = true },
-                                    shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.dp, ObsidianBorderBright),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(50.dp)
-                                ) {
-                                    Icon(Icons.Default.Tag, contentDescription = null, tint = NeonMint, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Code eingeben", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                    Text("Erste Party-Gruppe starten", fontWeight = FontWeight.ExtraBold)
                                 }
                             }
-                        }
-                    }
-
-                    if (userRooms.isEmpty()) {
-                        item {
-                            EmptyGroupsCard(onCreateGroupClick = { showCreateGroupDialog = true })
-                        }
-                    } else {
-                        items(userRooms, key = { it.id }) { room ->
-                            FriendGroupCard(
-                                room = room,
-                                onOpenRoom = { tab -> onRoomSelected(room, tab) },
-                                onRequestRename = {
-                                    groupToRename = room
-                                    renameInput = room.name
-                                },
-                                onCopyCode = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Gruppen-Code", room.code))
-                                    Toast.makeText(context, "Code ${room.code} kopiert!", Toast.LENGTH_SHORT).show()
-                                },
-                                onShareInvite = {
-                                    val inviteUrl = "https://heinemannjustus008-boop.github.io/Party-app/play/?join=${room.code}"
-                                    val shareText = "Komm in unsere Gruppe \"${room.name}\" bei PartyBingo & Bet!\nDirekt beitreten: $inviteUrl\n(Code: #${room.code})"
-                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                        putExtra(Intent.EXTRA_TEXT, shareText)
-                                        type = "text/plain"
-                                    }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Freunde einladen"))
-                                },
-                                onRequestExit = {
-                                    groupToConfirmExit = room
-                                }
-                            )
                         }
                     }
                 }
             }
         }
-
-        // iPhone-style Floating OLED Glass Pill Navigation Bar (Übersicht Left • Spiele Center • Gruppen Right)
-        FloatingOledNavBar(
-            items = navItems,
-            selectedIndex = selectedLobbyTab,
-            onItemSelected = { idx -> selectedLobbyTab = idx },
-            modifier = Modifier.align(Alignment.BottomCenter)
-        )
     }
 
-    // Rename Group Dialog
-    if (groupToRename != null) {
-        val target = groupToRename!!
-        AlertDialog(
-            onDismissRequest = { groupToRename = null },
-            containerColor = ObsidianCard,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Gruppenname bearbeiten", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                OutlinedTextField(
-                    value = renameInput,
-                    onValueChange = { renameInput = it },
-                    label = { Text("Neuer Gruppenname") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("rename_group_input")
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (renameInput.isNotBlank()) {
-                            onRenameGroup(target.id, renameInput.trim())
-                            groupToRename = null
-                        }
-                    },
-                    enabled = renameInput.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("confirm_rename_group_button")
-                ) {
-                    Text("Speichern", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { groupToRename = null }) {
-                    Text("Abbrechen")
-                }
-            }
-        )
-    }
-
-    // Leave or Delete Group Dialog (Clean Full-Width Stacked Buttons — Never Clipped!)
-    if (groupToConfirmExit != null) {
-        val target = groupToConfirmExit!!
-        val isCreator = target.createdBy == currentUserId || target.createdBy.isBlank()
-        AlertDialog(
-            onDismissRequest = { groupToConfirmExit = null },
-            containerColor = ObsidianCard,
-            shape = RoundedCornerShape(24.dp),
-            title = {
-                Text(
-                    text = "\"${target.name}\"",
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = if (isCreator)
-                            "Möchtest du die Gruppe nur verlassen oder komplett für alle löschen?"
-                        else
-                            "Möchtest du diese Gruppe verlassen? Du kannst später mit #${target.code} wieder beitreten.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                    if (isCreator) {
-                        Button(
-                            onClick = {
-                                onDeleteGroup(target.id)
-                                groupToConfirmExit = null
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CoralRed,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("confirm_delete_group_button")
-                        ) {
-                            Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Gruppe komplett löschen", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onLeaveGroup(target.id)
-                            groupToConfirmExit = null
-                        },
-                        border = BorderStroke(1.dp, CoralRed.copy(alpha = 0.6f)),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("confirm_leave_group_button")
-                    ) {
-                        Text("Gruppe verlassen", color = CoralRed, fontWeight = FontWeight.Bold)
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { groupToConfirmExit = null }) {
-                    Text("Abbrechen")
-                }
-            }
-        )
-    }
-
-    // Create New Friend Group Dialog
+    // 1-Step Create Group Dialog
     if (showCreateGroupDialog) {
         AlertDialog(
             onDismissRequest = { showCreateGroupDialog = false },
             containerColor = ObsidianCard,
             shape = RoundedCornerShape(24.dp),
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = ElectricVioletContainer,
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Groups, contentDescription = null, tint = ElectricViolet)
-                        }
-                    }
-                    Text("Neue Freundesgruppe", fontWeight = FontWeight.ExtraBold)
-                }
-            },
+            title = { Text("Neue Gruppe", fontWeight = FontWeight.ExtraBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "In einer Gruppe könnt ihr zusammen beliebig viele Wetten aufnehmen, Bingo spielen und um Coins zocken.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     OutlinedTextField(
                         value = newGroupName,
                         onValueChange = { newGroupName = it },
                         label = { Text("Gruppenname") },
-                        placeholder = { Text("z.B. Freitag-Crew, Messe, Urlaub...") },
+                        placeholder = { Text("z. B. Silvester Crew") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("new_group_name_input")
+                            .testTag("create_group_name_input")
                     )
-                    OutlinedTextField(
-                        value = newGroupCoins,
-                        onValueChange = { newGroupCoins = it.filter { ch -> ch.isDigit() }.take(6) },
-                        label = { Text("Start-Coins pro Spieler") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Start-Coins pro Spieler",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(500, 1000, 2500).forEach { coins ->
+                                val selected = newGroupCoins == coins
+                                Surface(
+                                    onClick = { newGroupCoins = coins },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) SolarGoldContainer else ObsidianSurface,
+                                    border = BorderStroke(1.dp, if (selected) SolarGold else ObsidianBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "$coins",
+                                            fontFamily = MonoFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (selected) SolarGold else TextPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        if (newGroupName.isNotBlank()) {
-                            val coins = newGroupCoins.toIntOrNull()?.coerceIn(100, 100_000) ?: 1000
-                            onCreateGroup(newGroupName.trim(), coins)
-                            newGroupName = ""
-                            newGroupCoins = "1000"
-                            showCreateGroupDialog = false
-                        }
+                        onCreateGroup(newGroupName.trim().ifBlank { "Party-Crew" }, newGroupCoins)
+                        showCreateGroupDialog = false
                     },
-                    enabled = newGroupName.isNotBlank(),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_create_group_button")
                 ) {
-                    Text("Gruppe erstellen", fontWeight = FontWeight.Bold)
+                    Text("Erstellen", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -877,111 +440,194 @@ fun LobbyScreen(
         )
     }
 
-    // Full Profile & Account Settings Bottom Sheet (Nickname, Default Bingo Size, Saved Ideas, Sign Out, Delete Account)
-    if (showProfileSheet) {
-        val nameChanged = nicknameInput.isNotBlank() && nicknameInput.trim() != displayName
-        ModalBottomSheet(
-            onDismissRequest = { showProfileSheet = false },
+    // Join by Code or Invite Link Dialog
+    if (showJoinDialog) {
+        AlertDialog(
+            onDismissRequest = { showJoinDialog = false },
             containerColor = ObsidianCard,
-            contentColor = TextPrimary,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Gruppe beitreten", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                OutlinedTextField(
+                    value = joinCodeInput,
+                    onValueChange = { joinCodeInput = it },
+                    label = { Text("Code oder Einladungs-Link") },
+                    placeholder = { Text("z. B. 482910") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("join_room_code_input")
+                )
+            },
+            confirmButton = {
+                val extracted = extractRoomCodeFromInput(joinCodeInput)
+                Button(
+                    onClick = {
+                        onJoinRoom(extracted)
+                        showJoinDialog = false
+                    },
+                    enabled = extracted.length >= 4,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonMint,
+                        contentColor = OnNeonMint
+                    ),
+                    modifier = Modifier.testTag("confirm_join_room_button")
+                ) {
+                    Text("Beitreten", fontWeight = FontWeight.ExtraBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJoinDialog = false }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
+
+    // Rename Group Dialog
+    if (roomToRename != null) {
+        val target = roomToRename!!
+        AlertDialog(
+            onDismissRequest = { roomToRename = null },
+            containerColor = ObsidianCard,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Gruppe umbenennen", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    label = { Text("Neuer Name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRenameGroup(target.id, renameInput.trim())
+                        roomToRename = null
+                    },
+                    enabled = renameInput.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Speichern")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { roomToRename = null }) { Text("Abbrechen") }
+            }
+        )
+    }
+
+    // Leave / Delete Group Confirm Dialog
+    if (roomToLeaveOrDelete != null) {
+        val target = roomToLeaveOrDelete!!
+        val isHost = target.createdBy == currentUserId
+        AlertDialog(
+            onDismissRequest = { roomToLeaveOrDelete = null },
+            containerColor = ObsidianCard,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (isHost) "Gruppe löschen?" else "Gruppe verlassen?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = if (isHost) {
+                        "\"${target.name}\" wird für alle Mitglieder dauerhaft gelöscht."
+                    } else {
+                        "Du verlässt \"${target.name}\" und kannst jederzeit per Code wieder beitreten."
+                    },
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (isHost) onDeleteGroup(target.id) else onLeaveGroup(target.id)
+                        roomToLeaveOrDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CoralRed, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(if (isHost) "Löschen" else "Verlassen", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { roomToLeaveOrDelete = null }) { Text("Abbrechen") }
+            }
+        )
+    }
+
+    // Account & Settings Bottom Sheet
+    if (showAccountSheet) {
+        var nicknameDraft by remember(displayName) { mutableStateOf(displayName) }
+        ModalBottomSheet(
+            onDismissRequest = { showAccountSheet = false },
+            containerColor = ObsidianSurface,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Profile Identity Header
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(HeroStart, IosPurple))),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    Column {
                         Text(
-                            text = initialChar,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = displayName,
+                            text = "Profil & Einstellungen",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = TextPrimary
                         )
                         if (userEmail.isNotBlank()) {
                             Text(
                                 text = userEmail,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = TextSecondary
                             )
                         }
                     }
                 }
 
-                HorizontalDivider(color = ObsidianBorder)
-
-                // Setting 1: Nickname
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Spielername",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                // Nickname Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = nicknameDraft,
+                        onValueChange = { nicknameDraft = it },
+                        label = { Text("Spielername") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Button(
+                        onClick = {
+                            if (nicknameDraft.isNotBlank()) onUpdateNickname(nicknameDraft.trim())
+                        },
+                        enabled = nicknameDraft.isNotBlank() && nicknameDraft.trim() != displayName,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.height(54.dp)
                     ) {
-                        OutlinedTextField(
-                            value = nicknameInput,
-                            onValueChange = { nicknameInput = it },
-                            placeholder = { Text("Dein Name im Spiel") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("profile_nickname_input")
-                        )
-                        Button(
-                            onClick = {
-                                if (nicknameInput.isNotBlank()) {
-                                    onUpdateNickname(nicknameInput.trim())
-                                }
-                            },
-                            enabled = nameChanged,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .height(54.dp)
-                                .testTag("profile_save_nickname_button")
-                        ) {
-                            Text("Speichern", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                        }
+                        Text("OK", fontWeight = FontWeight.Bold)
                     }
                 }
 
-                // Setting 2: Standard Bingo Size
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Default Grid Size
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Standard Bingo-Größe",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        text = "Standard-Bingo-Größe",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -992,7 +638,7 @@ fun LobbyScreen(
                             Surface(
                                 onClick = { onUpdateDefaultGridSize(sz) },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (selected) NeonMintContainer else ObsidianBg,
+                                color = if (selected) NeonMintContainer else ObsidianCard,
                                 border = BorderStroke(1.dp, if (selected) NeonMint else ObsidianBorder),
                                 modifier = Modifier
                                     .weight(1f)
@@ -1011,36 +657,29 @@ fun LobbyScreen(
                     }
                 }
 
-                // Setting 3: Saved Account Ideas
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ObsidianBg,
-                    border = BorderStroke(1.dp, ObsidianBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                // Saved ideas quick summary + clear
+                val savedCount = savedIdeas.savedBingoItems.size + savedIdeas.savedBetQuestions.size
+                if (savedCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ObsidianCard,
+                        border = BorderStroke(1.dp, ObsidianBorder),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = "Gespeicherte Ideen",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "${savedIdeas.savedBingoItems.size} Bingo • ${savedIdeas.savedBetQuestions.size} Wetten im Account",
+                                text = "$savedCount gespeicherte Ideen",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
-                        }
-                        if (totalSavedIdeas > 0) {
                             TextButton(onClick = onClearAllSavedIdeas) {
-                                Text("Leeren", color = CoralRed, fontWeight = FontWeight.Bold)
+                                Text("Leeren", color = CoralRed)
                             }
                         }
                     }
@@ -1048,65 +687,58 @@ fun LobbyScreen(
 
                 HorizontalDivider(color = ObsidianBorder)
 
-                // Account Actions: Sign Out & Delete Account
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedButton(
                         onClick = {
-                            showProfileSheet = false
+                            showAccountSheet = false
                             onSignOut()
                         },
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, ObsidianBorderBright),
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .height(50.dp)
                             .testTag("sign_out_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Ausloggen", fontWeight = FontWeight.Bold, color = TextPrimary)
+                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Abmelden")
                     }
-
-                    Button(
+                    OutlinedButton(
                         onClick = {
-                            showProfileSheet = false
+                            showAccountSheet = false
                             showDeleteAccountConfirm = true
                         },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CoralRed.copy(alpha = 0.16f),
-                            contentColor = CoralRed
-                        ),
-                        border = BorderStroke(1.dp, CoralRed.copy(alpha = 0.45f)),
+                        border = BorderStroke(1.dp, CoralRed.copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralRed),
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .height(50.dp)
-                            .testTag("delete_account_button")
                     ) {
-                        Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Account löschen", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Konto löschen")
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
 
-    // 2-Step Confirm Delete Account Dialog
     if (showDeleteAccountConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteAccountConfirm = false },
             containerColor = ObsidianCard,
             shape = RoundedCornerShape(24.dp),
-            title = {
-                Text("Account dauerhaft löschen?", fontWeight = FontWeight.ExtraBold, color = CoralRed)
-            },
+            title = { Text("Account wirklich löschen?", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "Dein Konto, deine gespeicherten Bingo- & Wett-Ideen sowie deine Mitgliedschaften werden dauerhaft entfernt. Das kann nicht rückgängig gemacht werden.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Dein Konto und deine gespeicherten Daten werden dauerhaft entfernt.",
                     color = TextSecondary
                 )
             },
@@ -1117,350 +749,216 @@ fun LobbyScreen(
                         onDeleteAccount()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CoralRed, contentColor = Color.White),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("confirm_delete_account_button")
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Endgültig löschen", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteAccountConfirm = false }) {
-                    Text("Abbrechen")
-                }
-            }
-        )
-    }
-
-    // Join Group Dialog (supports both 6-digit Android codes AND alphanumeric Web codes!)
-    if (showJoinDialog) {
-        val cleanCode = roomCodeInput.trim().removePrefix("#").uppercase()
-        AlertDialog(
-            onDismissRequest = { showJoinDialog = false },
-            containerColor = ObsidianCard,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Gruppe beitreten", fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = roomCodeInput,
-                    onValueChange = { raw ->
-                        roomCodeInput = raw.filter { ch -> ch.isLetterOrDigit() }.uppercase().take(8)
-                    },
-                    label = { Text("Gruppen-Code (z.B. 937482)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (cleanCode.length >= 4) {
-                            onJoinRoom(cleanCode)
-                            roomCodeInput = ""
-                            showJoinDialog = false
-                        }
-                    },
-                    enabled = cleanCode.length >= 4,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("confirm_join_room")
-                ) {
-                    Text("Beitreten")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showJoinDialog = false }) {
-                    Text("Abbrechen")
-                }
+                TextButton(onClick = { showDeleteAccountConfirm = false }) { Text("Abbrechen") }
             }
         )
     }
 }
 
 @Composable
-private fun CompactGroupRow(
+private fun HomeGroupCard(
     room: Room,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = ObsidianCard,
-        border = BorderStroke(1.dp, ObsidianBorder),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("compact_room_row_${room.id}")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(NeonMint)
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = room.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Runde ${room.roundNumber.coerceAtLeast(1)} • ${room.gridSize}×${room.gridSize} Bingo • ${room.memberUids.size} Spieler",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = "Gruppe öffnen",
-                tint = TextSecondary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun FriendGroupCard(
-    room: Room,
-    onOpenRoom: (initialTab: Int) -> Unit,
-    onRequestRename: () -> Unit,
-    onCopyCode: () -> Unit,
+    isHost: Boolean,
+    onOpenBingo: () -> Unit,
+    onOpenWetten: () -> Unit,
     onShareInvite: () -> Unit,
-    onRequestExit: () -> Unit
+    onRequestRename: () -> Unit,
+    onRequestLeaveOrDelete: () -> Unit
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .clickable { onOpenRoom(0) }
-            .testTag("room_card_${room.id}"),
+            .clickable { onOpenBingo() }
+            .testTag("home_group_card_${room.id}"),
         shape = RoundedCornerShape(22.dp),
-        color = ObsidianCard,
+        color = ObsidianSurface,
         border = BorderStroke(1.dp, ObsidianBorder)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top Row: Group Name + Clean Edit/Share/Delete actions
+            // Top Row: Title + Meta + Share + Menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(NeonMint)
+                    Text(
+                        text = room.name.ifBlank { "Party-Gruppe" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = room.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "#${room.code}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = ElectricViolet
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "#${room.code}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = MonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = ElectricViolet,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onCopyCode() }
-                            )
-                            Text(
-                                text = "• ${room.gridSize}×${room.gridSize} • ${room.memberUids.size} Spieler",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        Text(
+                            text = "${room.memberUids.size.coerceAtLeast(1)} Spieler",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        Text(
+                            text = "Runde ${room.roundNumber.coerceAtLeast(1)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            color = TextSecondary
+                        )
                     }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = onRequestRename,
-                        modifier = Modifier.testTag("rename_group_btn_${room.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Gruppenname bearbeiten",
-                            tint = ElectricViolet,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    IconButton(
                         onClick = onShareInvite,
-                        modifier = Modifier.testTag("share_group_btn_${room.id}")
+                        modifier = Modifier.testTag("home_share_group_${room.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
-                            contentDescription = "Freunde einladen",
-                            tint = NeonMint,
-                            modifier = Modifier.size(19.dp)
+                            contentDescription = "Einladungs-Link teilen",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    IconButton(
-                        onClick = onRequestExit,
-                        modifier = Modifier.testTag("delete_group_btn_${room.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Gruppe löschen oder verlassen",
-                            tint = CoralRed,
-                            modifier = Modifier.size(19.dp)
-                        )
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Gruppen-Optionen",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            containerColor = ObsidianCard
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Umbenennen") },
+                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRequestRename()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (isHost) "Gruppe löschen" else "Verlassen", color = CoralRed) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isHost) Icons.Default.DeleteOutline else Icons.AutoMirrored.Filled.ExitToApp,
+                                        contentDescription = null,
+                                        tint = CoralRed
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRequestLeaveOrDelete()
+                                }
+                            )
+                        }
                     }
                 }
             }
 
-            // Two crisp direct shortcuts (tapping the card itself opens Übersicht)
+            // Direct 1-Tap Jump Pills: Bingo (Mint) | Wetten (Electric Blue)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    onClick = { onOpenRoom(1) },
-                    shape = RoundedCornerShape(12.dp),
+                    onClick = onOpenBingo,
+                    shape = RoundedCornerShape(13.dp),
                     color = NeonMintContainer,
-                    border = BorderStroke(1.dp, NeonMint.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, NeonMint.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .testTag("home_jump_bingo_${room.id}")
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.GridOn, contentDescription = null, tint = NeonMint, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.GridOn,
+                            contentDescription = null,
+                            tint = NeonMint,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(Modifier.width(7.dp))
                         Text(
                             text = "Bingo",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = NeonMint,
-                            maxLines = 1,
-                            softWrap = false
+                            fontWeight = FontWeight.ExtraBold,
+                            color = NeonMint
                         )
                     }
                 }
 
                 Surface(
-                    onClick = { onOpenRoom(2) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = SunsetOrange.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, SunsetOrange.copy(alpha = 0.35f)),
+                    onClick = onOpenWetten,
+                    shape = RoundedCornerShape(13.dp),
+                    color = ElectricVioletContainer,
+                    border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .testTag("home_jump_bets_${room.id}")
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.TrendingUp, contentDescription = null, tint = SunsetOrange, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.TrendingUp,
+                            contentDescription = null,
+                            tint = ElectricViolet,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(Modifier.width(7.dp))
                         Text(
                             text = "Wetten",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = SunsetOrange,
-                            maxLines = 1,
-                            softWrap = false
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ElectricViolet
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyGroupsCard(onCreateGroupClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = ObsidianCard,
-        border = BorderStroke(1.dp, ObsidianBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = ElectricVioletContainer,
-                modifier = Modifier.size(54.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Groups,
-                        contentDescription = null,
-                        tint = ElectricViolet,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-            }
-            Text(
-                text = "Noch keine Freundesgruppe",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-            Text(
-                text = "Erstelle eine Gruppe für deine Freunde — darin könnt ihr alle Spiele, Bingo-Boards & Wetten gemeinsam verfolgen!",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-            Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = onCreateGroupClick,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ElectricViolet,
-                    contentColor = Color.White
-                )
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Erste Gruppe erstellen", fontWeight = FontWeight.Bold)
             }
         }
     }

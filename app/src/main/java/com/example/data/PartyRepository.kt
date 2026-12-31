@@ -436,6 +436,35 @@ class PartyRepository(context: Context) {
         }
     }
 
+    suspend fun sendPartyReaction(
+        roomId: String,
+        emoji: String,
+        userId: String,
+        userName: String
+    ): Result<Unit> {
+        val cleanEmoji = emoji.trim()
+        if (roomId.isBlank() || cleanEmoji.isBlank()) return Result.success(Unit)
+        return try {
+            val now = System.currentTimeMillis()
+            val payload = mapOf(
+                "emoji" to cleanEmoji,
+                "senderUid" to userId,
+                "senderName" to userName.ifBlank { "Spieler" },
+                "nonce" to "${now}_${(1000..9999).random()}",
+                "sentAt" to now
+            )
+            roomsCollection.document(roomId)
+                .update("latestReaction", payload)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PartyRepository", "Failed to send live reaction", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun startNewRound(roomId: String, mode: NewRoundMode): Result<Int> {
         return try {
             val roomRef = roomsCollection.document(roomId)
@@ -1135,7 +1164,8 @@ class PartyRepository(context: Context) {
         category: String,
         optionLabels: List<String>,
         userId: String,
-        userName: String
+        userName: String,
+        closesAt: Long = 0L
     ): Result<String> {
         return try {
             val cleanedOptions = optionLabels.map { it.trim() }.filter { it.isNotBlank() }.distinct()
@@ -1156,6 +1186,7 @@ class PartyRepository(context: Context) {
                 "createdBy" to userId,
                 "createdByName" to userName,
                 "createdAt" to FieldValue.serverTimestamp(),
+                "closesAt" to closesAt.coerceAtLeast(0L),
                 "status" to "open",
                 "outcome" to null,
                 "outcomeLabel" to null,
@@ -1210,6 +1241,9 @@ class PartyRepository(context: Context) {
                 val betSnapshot = transaction.get(betRef)
                 val bet = betSnapshot.toObject(Bet::class.java) ?: throw Exception("Wette existiert nicht.")
                 if (bet.status != "open") throw Exception("Wette ist bereits abgeschlossen.")
+                if (bet.closesAt > 0L && System.currentTimeMillis() >= bet.closesAt) {
+                    throw Exception("Zeit abgelaufen – keine Einsätze mehr möglich!")
+                }
 
                 val roomSnapshot = transaction.get(roomRef)
                 val startingCoins = roomSnapshot.getLong("startingCoins")?.toInt() ?: 1000

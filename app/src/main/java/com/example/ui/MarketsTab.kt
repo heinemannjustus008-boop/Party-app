@@ -20,18 +20,52 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.Bet
 import com.example.data.BetOption
 import com.example.data.Wager
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private val QUICK_BET_TEMPLATES = listOf(
+    "Kommt jemand mehr als 15 Min zu spät?",
+    "Geht heute noch ein Glas zu Bruch?",
+    "Bestellt jemand nach 0 Uhr noch Essen?",
+    "Schläft jemand vor 2 Uhr ein?"
+)
+
+private data class TimerPreset(val label: String, val minutes: Int)
+
+private val BET_TIMER_PRESETS = listOf(
+    TimerPreset("Ohne", 0),
+    TimerPreset("1m", 1),
+    TimerPreset("3m", 3),
+    TimerPreset("5m", 5),
+    TimerPreset("15m", 15),
+    TimerPreset("30m", 30),
+    TimerPreset("1h", 60)
+)
+
+private fun formatCountdown(remainingMs: Long): String {
+    if (remainingMs <= 0L) return "00:00"
+    val totalSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return if (h > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%02d:%02d", m, s)
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -44,22 +78,35 @@ fun MarketsTab(
     userWagers: Map<String, Wager>,
     allWagersByBet: Map<String, List<Wager>>,
     isAiLoading: Boolean,
-    showNewBetDialog: Boolean,
-    onDismissNewBetDialog: () -> Unit,
-    onOpenBatchBets: () -> Unit,
     onRefillMyCoins: () -> Unit,
-    onCreateCustomBet: (question: String, category: String, options: List<String>) -> Unit,
+    onCreateCustomBet: (question: String, category: String, options: List<String>, closesAt: Long) -> Unit,
     onDeleteBet: (betId: String) -> Unit,
     onPlaceWager: (betId: String, optionId: String, optionLabel: String, amount: Int) -> Unit,
     onResolveBet: (betId: String, winningOptionId: String, winningOptionLabel: String) -> Unit,
     onCancelAndRefundBet: (betId: String) -> Unit,
     onGenerateAiBets: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     var statusFilter by remember { mutableStateOf("all") }
+    var showNewBetDialog by remember { mutableStateOf(false) }
     var selectedBetForWager by remember { mutableStateOf<Bet?>(null) }
     var selectedOptionForWager by remember { mutableStateOf<BetOption?>(null) }
     var wagerAmountInput by remember { mutableStateOf("100") }
     var betToResolve by remember { mutableStateOf<Bet?>(null) }
+
+    // Efficient 1-second live clock ONLY while any open bet has an active countdown timer
+    val hasActiveTimer = remember(bets) { bets.any { it.status == "open" && it.closesAt > 0L } }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(hasActiveTimer) {
+        if (hasActiveTimer) {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                delay(1000L)
+            }
+        } else {
+            nowMs = System.currentTimeMillis()
+        }
+    }
 
     val filteredBets = remember(bets, statusFilter) {
         when (statusFilter) {
@@ -75,7 +122,7 @@ fun MarketsTab(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Low Coins Rescue Banner (so nobody ever gets stuck at 0 Coins!)
+        // Low Coins Rescue Banner
         if (userCoins < 100) {
             Surface(
                 onClick = onRefillMyCoins,
@@ -100,7 +147,7 @@ fun MarketsTab(
                     ) {
                         Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = SolarGold)
                         Text(
-                            text = "Wenig Coins ($userCoins)? Tippe für +500 Nachschub!",
+                            text = "Wenig Coins ($userCoins) • Tippen für +500",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
@@ -111,10 +158,56 @@ fun MarketsTab(
             }
         }
 
-        // Clean 3-tab Filter Bar (never squeezes on compact phones)
+        // Primary 1-Click Action Row: + Neue Wette (Primary Blue) | KI-Ideen
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = { showNewBetDialog = true },
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ElectricViolet,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .weight(1.35f)
+                    .height(50.dp)
+                    .testTag("open_new_bet_button")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Neue Wette", fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            }
+
+            OutlinedButton(
+                onClick = { if (!isAiLoading) onGenerateAiBets() },
+                enabled = !isAiLoading,
+                shape = RoundedCornerShape(15.dp),
+                border = BorderStroke(1.dp, ObsidianBorderBright),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = ObsidianSurface,
+                    contentColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .weight(0.65f)
+                    .height(50.dp)
+                    .testTag("ai_bets_button")
+            ) {
+                if (isAiLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NeonMint)
+                } else {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = NeonMint, modifier = Modifier.size(17.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Text("KI", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+
+        // Clean 3-pill Filter Bar
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = ObsidianCard,
+            color = ObsidianSurface,
             border = BorderStroke(1.dp, ObsidianBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -139,65 +232,12 @@ fun MarketsTab(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
                                 color = if (selected) ElectricViolet else TextSecondary,
                                 maxLines = 1
                             )
                         }
                     }
-                }
-            }
-        }
-
-        // Secondary Quick Actions (Mehrere Wetten & KI-Ideen)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                onClick = onOpenBatchBets,
-                shape = RoundedCornerShape(14.dp),
-                color = ObsidianCard,
-                border = BorderStroke(1.dp, ObsidianBorder),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("batch_bets_button")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.PlaylistAdd, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Mehrere Wetten", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = TextPrimary, maxLines = 1)
-                }
-            }
-
-            Surface(
-                onClick = { if (!isAiLoading) onGenerateAiBets() },
-                enabled = !isAiLoading,
-                shape = RoundedCornerShape(14.dp),
-                color = ObsidianCard,
-                border = BorderStroke(1.dp, ObsidianBorder),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("ai_bets_button")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (isAiLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = NeonMint)
-                    } else {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = NeonMint, modifier = Modifier.size(16.dp))
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Text("KI-Ideen", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = TextPrimary, maxLines = 1)
                 }
             }
         }
@@ -211,7 +251,7 @@ fun MarketsTab(
             ) {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = ObsidianCard,
+                    color = ObsidianSurface,
                     border = BorderStroke(1.dp, ObsidianBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -223,25 +263,25 @@ fun MarketsTab(
                         Surface(
                             shape = CircleShape,
                             color = ElectricVioletContainer,
-                            modifier = Modifier.size(54.dp)
+                            modifier = Modifier.size(52.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.TrendingUp,
                                     contentDescription = null,
                                     tint = ElectricViolet,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                             }
                         }
                         Text(
-                            text = "Noch keine Märkte offen",
+                            text = "Noch keine Wetten",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Starte unten rechts über + Neue Wette deinen eigenen Markt mit Ja/Nein oder 2–6 eigenen Antwortoptionen.",
+                            text = "Tippe oben auf + Neue Wette (auch mit optionalem Timer).",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -253,8 +293,8 @@ fun MarketsTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(bottom = 176.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 128.dp)
             ) {
                 items(filteredBets, key = { it.id }) { bet ->
                     val myWager = userWagers[bet.id]
@@ -262,10 +302,12 @@ fun MarketsTab(
                     val canManage = bet.createdBy == currentUserId || roomCreatorId == currentUserId
                     PolymarketProCard(
                         bet = bet,
+                        nowMs = nowMs,
                         myWager = myWager,
                         allWagers = betWagers,
                         canManage = canManage,
                         onSelectOption = { opt ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             selectedBetForWager = bet
                             selectedOptionForWager = opt
                             wagerAmountInput = minOf(100, userCoins.coerceAtLeast(10)).toString()
@@ -278,18 +320,18 @@ fun MarketsTab(
         }
     }
 
-    // Custom Market Creation Dialog
+    // 1-Click Custom Bet Composer with Optional Countdown Timer
     if (showNewBetDialog) {
         var question by remember { mutableStateOf("") }
-        var category by remember { mutableStateOf("Eigenes") }
         var isCustomOptions by remember { mutableStateOf(false) }
         val customOptions = remember { mutableStateListOf("", "") }
+        var selectedTimerMinutes by remember { mutableIntStateOf(0) }
 
         AlertDialog(
-            onDismissRequest = onDismissNewBetDialog,
+            onDismissRequest = { showNewBetDialog = false },
             containerColor = ObsidianCard,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Eigene Wette erstellen", fontWeight = FontWeight.Bold) },
+            title = { Text("Neue Wette", fontWeight = FontWeight.ExtraBold) },
             text = {
                 Column(
                     modifier = Modifier
@@ -300,8 +342,8 @@ fun MarketsTab(
                     OutlinedTextField(
                         value = question,
                         onValueChange = { question = it },
-                        label = { Text("Wettfrage / Ereignis") },
-                        placeholder = { Text("z.B. Wer zahlt die nächste Runde?") },
+                        label = { Text("Wettfrage") },
+                        placeholder = { Text("z. B. Wer zahlt die nächste Runde?") },
                         maxLines = 3,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -309,41 +351,68 @@ fun MarketsTab(
                             .testTag("new_bet_question_input")
                     )
 
-                    if (savedBetQuestions.isNotEmpty()) {
-                        Text(
-                            text = "Aus deinem Account (gespeichert):",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ElectricViolet
-                        )
+                    // 1-Tap Quick Templates (or saved ideas)
+                    val suggestions = remember(savedBetQuestions) {
+                        (savedBetQuestions.take(3) + QUICK_BET_TEMPLATES).distinct().take(4)
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        suggestions.forEach { tpl ->
+                            SuggestionChip(
+                                onClick = { question = tpl },
+                                label = { Text(tpl, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
+
+                    // Optional Countdown Timer Selector
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Timer,
+                                contentDescription = null,
+                                tint = if (selectedTimerMinutes > 0) SolarGold else TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (selectedTimerMinutes > 0) {
+                                    "Zeitlimit: $selectedTimerMinutes Min"
+                                } else {
+                                    "Zeitlimit (optional)"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selectedTimerMinutes > 0) SolarGold else TextSecondary
+                            )
+                        }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            savedBetQuestions.take(6).forEach { savedQ ->
-                                SuggestionChip(
-                                    onClick = { question = savedQ },
-                                    label = { Text(savedQ, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            BET_TIMER_PRESETS.forEach { preset ->
+                                val selected = selectedTimerMinutes == preset.minutes
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedTimerMinutes = preset.minutes },
+                                    label = {
+                                        Text(
+                                            text = preset.label,
+                                            fontFamily = MonoFontFamily,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("bet_timer_${preset.minutes}m")
                                 )
                             }
                         }
                     }
 
-                    Text("Kategorie", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf("Eigenes", "Party", "Insider", "Sport", "Timing").forEach { cat ->
-                            FilterChip(
-                                selected = category == cat,
-                                onClick = { category = cat },
-                                label = { Text(cat) }
-                            )
-                        }
-                    }
-
-                    Text("Antwort-Optionen", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                    // Options Toggle: Ja/Nein (Default) or Custom (2-6)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -375,7 +444,7 @@ fun MarketsTab(
                                         value = optText,
                                         onValueChange = { customOptions[idx] = it },
                                         label = { Text("Option ${idx + 1}") },
-                                        placeholder = { Text(if (idx == 0) "z.B. Max" else "z.B. Lisa") },
+                                        placeholder = { Text(if (idx == 0) "z. B. Max" else "z. B. Lisa") },
                                         singleLine = true,
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
@@ -411,25 +480,28 @@ fun MarketsTab(
                 }
                 Button(
                     onClick = {
-                        onCreateCustomBet(question.trim(), category, finalOptions)
-                        onDismissNewBetDialog()
+                        val closesAt = if (selectedTimerMinutes > 0) {
+                            System.currentTimeMillis() + selectedTimerMinutes * 60_000L
+                        } else 0L
+                        onCreateCustomBet(question.trim(), "Party", finalOptions, closesAt)
+                        showNewBetDialog = false
                     },
                     enabled = question.isNotBlank() && finalOptions.size >= 2,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_create_bet_button")
                 ) {
-                    Text("Markt starten")
+                    Text("Starten", fontWeight = FontWeight.ExtraBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDismissNewBetDialog) {
+                TextButton(onClick = { showNewBetDialog = false }) {
                     Text("Abbrechen")
                 }
             }
         )
     }
 
-    // Place Wager Dialog
+    // Fast Place Wager Dialog
     if (selectedBetForWager != null && selectedOptionForWager != null) {
         val bet = selectedBetForWager!!
         val option = selectedOptionForWager!!
@@ -447,7 +519,7 @@ fun MarketsTab(
             },
             containerColor = ObsidianCard,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Setzen: ${option.label}", fontWeight = FontWeight.Bold) },
+            title = { Text("Setzen: ${option.label}", fontWeight = FontWeight.ExtraBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -458,7 +530,7 @@ fun MarketsTab(
                     OutlinedTextField(
                         value = wagerAmountInput,
                         onValueChange = { input -> wagerAmountInput = input.filter { it.isDigit() } },
-                        label = { Text("Einsatz (Verfügbar: $userCoins)") },
+                        label = { Text("Einsatz (Guthaben: $userCoins)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -476,7 +548,7 @@ fun MarketsTab(
                         }
                         AssistChip(
                             onClick = { wagerAmountInput = userCoins.toString() },
-                            label = { Text("All-In", color = SolarGold) }
+                            label = { Text("All-In", color = SolarGold, fontWeight = FontWeight.Bold) }
                         )
                     }
                     if (amount > 0) {
@@ -511,11 +583,11 @@ fun MarketsTab(
                         selectedBetForWager = null
                         selectedOptionForWager = null
                     },
-                    enabled = amount in 1..userCoins,
+                    enabled = amount in 1..userCoins && bet.isBettingOpen(nowMs),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_wager_button")
                 ) {
-                    Text("Wette platzieren")
+                    Text("Setzen", fontWeight = FontWeight.ExtraBold)
                 }
             },
             dismissButton = {
@@ -539,12 +611,12 @@ fun MarketsTab(
             onDismissRequest = { betToResolve = null },
             containerColor = ObsidianCard,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Ergebnis festlegen", fontWeight = FontWeight.Bold) },
+            title = { Text("Ergebnis festlegen", fontWeight = FontWeight.ExtraBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(bet.question, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "Welche Option ist eingetreten? Der Pot (${bet.totalPool()} Coins) wird automatisch ausgezahlt.",
+                        text = "Pot: ${bet.totalPool()} Coins werden automatisch ausgezahlt.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -562,7 +634,7 @@ fun MarketsTab(
                             border = BorderStroke(1.dp, NeonMint.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("${opt.label} hat gewonnen", fontWeight = FontWeight.Bold)
+                            Text("${opt.label} gewinnt", fontWeight = FontWeight.Bold)
                         }
                     }
                     HorizontalDivider(color = ObsidianBorder)
@@ -579,7 +651,7 @@ fun MarketsTab(
                     ) {
                         Icon(Icons.Default.Replay, contentDescription = null, tint = CoralRed, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Stornieren & Coins erstatten", color = CoralRed, fontWeight = FontWeight.Bold)
+                        Text("Stornieren & erstatten", color = CoralRed, fontWeight = FontWeight.Bold)
                     }
                 }
             },
@@ -597,6 +669,7 @@ fun MarketsTab(
 @Composable
 private fun PolymarketProCard(
     bet: Bet,
+    nowMs: Long,
     myWager: Wager?,
     allWagers: List<Wager>,
     canManage: Boolean,
@@ -607,42 +680,37 @@ private fun PolymarketProCard(
     val options = bet.resolvedOptions()
     val totalPool = bet.totalPool()
     val isOpen = bet.status == "open"
+    val isExpired = isOpen && bet.isTimeExpired(nowMs)
+    val canBet = isOpen && !isExpired
+    val remainingMs = if (bet.closesAt > 0L) (bet.closesAt - nowMs).coerceAtLeast(0L) else 0L
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        color = ObsidianCard,
+        color = ObsidianSurface,
         border = BorderStroke(
             1.dp,
-            if (isOpen) ObsidianBorder else NeonMint.copy(alpha = 0.45f)
+            when {
+                !isOpen -> NeonMint.copy(alpha = 0.45f)
+                isExpired -> CoralRed.copy(alpha = 0.5f)
+                else -> ObsidianBorder
+            }
         )
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top Meta Row
+            // Top Meta Row: Pot + Optional Live Countdown Badge + Delete
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = ObsidianCardElevated
-                    ) {
-                        Text(
-                            text = bet.category.ifBlank { "Eigenes" }.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = MonoFontFamily,
-                            color = TextSecondary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = if (isOpen) SolarGoldContainer else NeonMintContainer
@@ -655,6 +723,46 @@ private fun PolymarketProCard(
                             color = if (isOpen) SolarGold else NeonMint,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
+                    }
+
+                    // Live Countdown Pill (when timer was set!)
+                    if (isOpen && bet.closesAt > 0L) {
+                        val timerColor = when {
+                            isExpired -> CoralRed
+                            remainingMs <= 15_000L -> CoralRed
+                            remainingMs <= 60_000L -> SolarGold
+                            else -> ElectricViolet
+                        }
+                        val timerBg = when {
+                            isExpired || remainingMs <= 15_000L -> CoralRedContainer
+                            remainingMs <= 60_000L -> SolarGoldContainer
+                            else -> ElectricVioletContainer
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = timerBg,
+                            border = BorderStroke(1.dp, timerColor.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isExpired) Icons.Default.LockClock else Icons.Default.Timer,
+                                    contentDescription = null,
+                                    tint = timerColor,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (isExpired) "EINSATZ ZU" else formatCountdown(remainingMs),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = timerColor
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -670,22 +778,22 @@ private fun PolymarketProCard(
                 }
             }
 
-            // Question
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            // Question + Creator
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = bet.question,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = TextPrimary
                 )
                 Text(
-                    text = "Erstellt von ${bet.createdByName}",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "von ${bet.createdByName}",
+                    style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
                 )
             }
 
-            // Polymarket Pro Inline Probability Fill Bars
+            // Animated Odds Option Bars
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEachIndexed { idx, opt ->
                     val rawProb = if (totalPool > 0) {
@@ -720,22 +828,17 @@ private fun PolymarketProCard(
                             .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(ObsidianBg)
-                            .clickable(enabled = isOpen) { onSelectOption(opt) }
+                            .clickable(enabled = canBet) { onSelectOption(opt) }
                     ) {
-                        // Subtle translucent probability fill background
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                        ) {
+                        Box(modifier = Modifier.matchParentSize()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .fillMaxWidth(animatedProb.coerceAtLeast(0.03f))
-                                    .background(accentColor.copy(alpha = if (isWinner) 0.28f else 0.16f))
+                                    .background(accentColor.copy(alpha = if (isWinner) 0.28f else if (canBet) 0.16f else 0.09f))
                             )
                         }
 
-                        // Border overlay & content
                         Surface(
                             color = Color.Transparent,
                             shape = RoundedCornerShape(14.dp),
@@ -744,6 +847,7 @@ private fun PolymarketProCard(
                                 color = when {
                                     isWinner -> NeonMint
                                     isMyPick -> ElectricViolet
+                                    !canBet -> ObsidianBorder
                                     else -> accentColor.copy(alpha = 0.35f)
                                 }
                             ),
@@ -773,7 +877,7 @@ private fun PolymarketProCard(
                                         text = opt.label,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = TextPrimary,
+                                        color = if (canBet || isWinner || isMyPick) TextPrimary else TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -794,7 +898,7 @@ private fun PolymarketProCard(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontFamily = MonoFontFamily,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = accentColor
+                                        color = if (canBet || isWinner) accentColor else TextSecondary
                                     )
                                 }
                             }
@@ -803,33 +907,25 @@ private fun PolymarketProCard(
                 }
             }
 
-            // Live Friend Picks Ticker (See who bet on what!)
+            // Live Friend Picks
             if (allWagers.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Tipps in der Gruppe (${allWagers.size})",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TextSecondary
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        allWagers.forEach { w ->
-                            val pickLabel = w.optionLabel.ifBlank { w.option }
-                            Surface(
-                                shape = CircleShape,
-                                color = ObsidianCardElevated,
-                                border = BorderStroke(1.dp, ObsidianBorder)
-                            ) {
-                                Text(
-                                    text = "${w.userName.ifBlank { "Spieler" }} • ${w.amount} auf $pickLabel",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextPrimary,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                )
-                            }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    allWagers.forEach { w ->
+                        val pickLabel = w.optionLabel.ifBlank { w.option }
+                        Surface(
+                            shape = CircleShape,
+                            color = ObsidianCard,
+                            border = BorderStroke(1.dp, ObsidianBorder)
+                        ) {
+                            Text(
+                                text = "${w.userName.ifBlank { "Spieler" }} • ${w.amount} auf $pickLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
@@ -858,10 +954,10 @@ private fun PolymarketProCard(
                 ) {
                     val label = myWager.optionLabel.ifBlank { myWager.option }
                     val statusMsg = when {
-                        isOpen -> "Dein Einsatz: ${myWager.amount} Coins auf \"$label\""
-                        refunded -> "Storniert: ${myWager.amount} Coins zurückerstattet"
-                        won -> "Gewonnen! +${myWager.payoutAmount} Coins ausgezahlt"
-                        else -> "Gesetzt: ${myWager.amount} Coins auf \"$label\" (Verloren)"
+                        isOpen -> "Dein Tipp: ${myWager.amount} Coins auf \"$label\""
+                        refunded -> "Storniert: ${myWager.amount} Coins erstattet"
+                        won -> "Gewonnen! +${myWager.payoutAmount} Coins"
+                        else -> "Gesetzt: ${myWager.amount} Coins auf \"$label\""
                     }
                     Text(
                         text = statusMsg,
@@ -885,11 +981,11 @@ private fun PolymarketProCard(
                     OutlinedButton(
                         onClick = onRequestResolve,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, ObsidianBorderBright)
+                        border = BorderStroke(1.dp, if (isExpired) SolarGold else ObsidianBorderBright)
                     ) {
                         Icon(Icons.Default.Gavel, contentDescription = null, tint = SolarGold, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Auswerten", color = TextPrimary)
+                        Text("Auswerten", color = if (isExpired) SolarGold else TextPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
             }

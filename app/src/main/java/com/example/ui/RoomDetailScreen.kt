@@ -6,17 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,18 +22,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.*
 import com.example.ui.theme.*
 
+/**
+ * Layer 2: Focused 3-Tab Party Room (Bingo | Wetten | Crew) + Floating Live Party Reactions.
+ * - Default landing tab: Bingo (immediately at the interactive board!)
+ * - Tapping the Group Name in the Top Bar opens the clean Room Management Bottom Sheet.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomDetailScreen(
@@ -46,16 +46,16 @@ fun RoomDetailScreen(
     bets: List<Bet>,
     userWagers: Map<String, Wager>,
     allWagersByBet: Map<String, List<Wager>>,
-    savedIdeas: UserSavedIdeas = UserSavedIdeas(),
+    savedIdeas: UserSavedIdeas,
     isAiLoading: Boolean,
     initialTab: Int = 0,
     onBack: () -> Unit,
-    onRenameGroup: (newName: String) -> Unit,
+    onRenameGroup: (String) -> Unit,
     onRefillMyCoins: () -> Unit,
     onRefillAllCoins: () -> Unit,
     onLeaveGroup: () -> Unit,
     onDeleteGroup: () -> Unit,
-    onOpenQuickBetsForThisGroup: () -> Unit,
+    onSendReaction: (String) -> Unit,
     onCellClicked: (cardId: String, cellIndex: Int, newChecked: Boolean) -> Unit,
     onEditSingleCell: (cardId: String, cellIndex: Int, newText: String) -> Unit,
     onResizeBingoGrid: (newGridSize: Int) -> Unit,
@@ -65,7 +65,7 @@ fun RoomDetailScreen(
     onShuffleFromPool: () -> Unit,
     onGenerateAiBingo: (count: Int) -> Unit,
     onGenerateAiBets: () -> Unit,
-    onCreateCustomBet: (question: String, category: String, options: List<String>) -> Unit,
+    onCreateCustomBet: (question: String, category: String, options: List<String>, closesAt: Long) -> Unit,
     onDeleteBet: (betId: String) -> Unit,
     onPlaceWager: (betId: String, optionId: String, optionLabel: String, amount: Int) -> Unit,
     onResolveBet: (betId: String, winningOptionId: String, winningOptionLabel: String) -> Unit,
@@ -74,92 +74,89 @@ fun RoomDetailScreen(
     onStartNewRound: (NewRoundMode) -> Unit,
     onLockBingoBoard: () -> Unit
 ) {
-    BackHandler { onBack() }
-
     val context = LocalContext.current
-    var selectedTab by rememberSaveable(room.id, initialTab) { mutableIntStateOf(initialTab) }
-    var showNewBetDialog by remember { mutableStateOf(false) }
-    var showGroupSettingsDialog by remember { mutableStateOf(false) }
-    var showDeleteRoomConfirm by remember { mutableStateOf(false) }
-    var showGroupRevealDialog by remember { mutableStateOf(false) }
+    var selectedTab by rememberSaveable(room.id) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    LaunchedEffect(room.id, initialTab) {
+        selectedTab = initialTab.coerceIn(0, 2)
+    }
+
+    var showRoomMenuSheet by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameInput by remember(room.name) { mutableStateOf(room.name) }
+    var showLeaveOrDeleteDialog by remember { mutableStateOf(false) }
+    var showRevealDialog by remember { mutableStateOf(false) }
     var showRevealConfirmDialog by remember { mutableStateOf(false) }
     var showNewRoundDialog by remember { mutableStateOf(false) }
-    var groupNameDraft by remember(room.name) { mutableStateOf(room.name) }
-    var inspectedWinnerUserId by remember { mutableStateOf<String?>(null) }
+    var verifyBingoCard by remember { mutableStateOf<BingoCard?>(null) }
 
-    val userBingoCard = bingoCards.find { it.userId == currentUserId }
     val currentMember = members.find { it.uid == currentUserId || it.id == currentUserId }
     val userCoins = currentMember?.coins ?: room.startingCoins
-    val isCreator = room.createdBy == currentUserId || room.createdBy.isBlank()
+    val userBingoCard = bingoCards.find { it.userId == currentUserId || it.id == currentUserId }
+    val isHost = room.createdBy == currentUserId
 
-    // Live Group Bingo Winners & Real-Time Alert Toast when a friend hits Bingo!
-    val groupBingoWinners = remember(bingoCards) {
-        bingoCards
-            .filter { it.hasBingo && it.bingoLineCount > 0 }
-            .sortedByDescending { it.bingoLineCount }
-    }
-    var bingoTrackerInitialized by remember(room.id) { mutableStateOf(false) }
-    val lastKnownBingos = remember(room.id) { mutableStateMapOf<String, Int>() }
-
-    LaunchedEffect(room.id, bingoCards) {
-        if (bingoCards.isEmpty()) return@LaunchedEffect
-        if (!bingoTrackerInitialized) {
-            bingoCards.forEach { card ->
-                lastKnownBingos[card.userId] = card.bingoLineCount
-            }
-            bingoTrackerInitialized = true
-        } else {
-            bingoCards.forEach { card ->
-                val previous = lastKnownBingos[card.userId] ?: 0
-                if (card.bingoLineCount > previous && card.userId != currentUserId) {
-                    val label = if (card.bingoLineCount > 1) "${card.bingoLineCount}× BINGO" else "BINGO"
-                    Toast.makeText(
-                        context,
-                        "${card.userName.ifBlank { "Ein Freund" }} hat gerade $label! Reihe wird zum Prüfen angezeigt.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    inspectedWinnerUserId = card.userId
-                }
-                lastKnownBingos[card.userId] = card.bingoLineCount
-            }
-        }
-    }
-
-    // Live toast when another player reveals all boards or starts a new round
+    // Auto-open Reveal Gallery when someone triggers Reveal live
     var prevRevealed by remember(room.id) { mutableStateOf(room.boardsRevealed) }
     LaunchedEffect(room.boardsRevealed) {
         if (room.boardsRevealed && !prevRevealed) {
-            Toast.makeText(context, "Alle Bingo-Boards wurden aufgedeckt! Tippe auf Reveal.", Toast.LENGTH_LONG).show()
+            showRevealDialog = true
         }
         prevRevealed = room.boardsRevealed
     }
 
-    var prevRound by remember(room.id) { mutableStateOf(room.roundNumber.coerceAtLeast(1)) }
-    LaunchedEffect(room.roundNumber) {
-        val curr = room.roundNumber.coerceAtLeast(1)
-        if (curr > prevRound) {
-            Toast.makeText(context, "Runde $curr wurde gestartet!", Toast.LENGTH_SHORT).show()
+    // Auto-show Bingo Verification Popup when a friend completes a new Bingo line
+    val prevLineCounts = remember(room.id) { mutableStateMapOf<String, Int>() }
+    var initializedLineCounts by remember(room.id) { mutableStateOf(false) }
+    LaunchedEffect(bingoCards) {
+        if (!initializedLineCounts) {
+            if (bingoCards.isNotEmpty()) {
+                bingoCards.forEach { card ->
+                    val cid = card.userId.ifBlank { card.id }
+                    prevLineCounts[cid] = card.bingoLineCount
+                }
+                initializedLineCounts = true
+            }
+        } else {
+            for (card in bingoCards) {
+                val cid = card.userId.ifBlank { card.id }
+                val oldLines = prevLineCounts[cid] ?: 0
+                if (card.bingoLineCount > oldLines && cid != currentUserId) {
+                    verifyBingoCard = card
+                }
+                prevLineCounts[cid] = card.bingoLineCount
+            }
         }
-        prevRound = curr
+    }
+
+    fun copyCode() {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("PartyBingo Code", room.code))
+        Toast.makeText(context, "Code #${room.code} kopiert!", Toast.LENGTH_SHORT).show()
+    }
+
+    fun shareInviteLink() {
+        val link = buildGroupInviteLink(room.code)
+        val shareText = "Komm in meine PartyBingo-Gruppe \"${room.name}\"!\nLink: $link\nOder Code: #${room.code}"
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        context.startActivity(Intent.createChooser(intent, "Einladungs-Link teilen"))
+    }
+
+    BackHandler {
+        if (selectedTab != 0) {
+            selectedTab = 0
+        } else {
+            onBack()
+        }
     }
 
     val navItems = remember {
         listOf(
-            FloatingNavItem("Übersicht", Icons.Default.Dashboard, ElectricViolet, "nav_room_overview"),
-            FloatingNavItem("Bingo", Icons.Default.GridOn, NeonMint, "nav_room_bingo"),
-            FloatingNavItem("Wetten", Icons.Default.TrendingUp, SunsetOrange, "nav_room_bets"),
-            FloatingNavItem("Top", Icons.Default.EmojiEvents, SolarGold, "nav_room_top")
+            FloatingNavItem("Bingo", Icons.Default.GridOn, NeonMint, "room_tab_bingo"),
+            FloatingNavItem("Wetten", Icons.Default.TrendingUp, ElectricViolet, "room_tab_bets"),
+            FloatingNavItem("Crew", Icons.Default.Groups, SolarGold, "room_tab_crew")
         )
-    }
-
-    fun shareGroupInvite() {
-        val inviteUrl = "https://heinemannjustus008-boop.github.io/Party-app/play/?join=${room.code}"
-        val shareText = "Komm in unsere Gruppe \"${room.name}\" bei PartyBingo & Bet!\nDirekt beitreten: $inviteUrl\n(Code: #${room.code})"
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            putExtra(Intent.EXTRA_TEXT, shareText)
-            type = "text/plain"
-        }
-        context.startActivity(Intent.createChooser(sendIntent, "Freunde einladen"))
     }
 
     Box(
@@ -168,106 +165,99 @@ fun RoomDetailScreen(
             .background(ObsidianBg)
     ) {
         Scaffold(
-            containerColor = ObsidianBg,
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             topBar = {
-                Column {
-                    TopAppBar(
-                        title = {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        groupNameDraft = room.name
-                                        showGroupSettingsDialog = true
-                                    }
-                                    .padding(end = 6.dp)
-                                    .testTag("room_title_edit_trigger")
+                Surface(
+                    color = ObsidianBg,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag("room_back_button")
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Text(
-                                        text = room.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Gruppennamen bearbeiten",
-                                        tint = ElectricViolet,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = ElectricVioletContainer,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable {
-                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                clipboard?.setPrimaryClip(ClipData.newPlainText("Gruppen-Code", room.code))
-                                                Toast.makeText(context, "Code ${room.code} kopiert!", Toast.LENGTH_SHORT).show()
-                                            }
-                                            .testTag("copy_room_code_button")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = "#${room.code}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontFamily = MonoFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                color = ElectricViolet
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Default.ContentCopy,
-                                                contentDescription = "Code kopieren",
-                                                tint = ElectricViolet,
-                                                modifier = Modifier.size(11.dp)
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = "Runde ${room.roundNumber.coerceAtLeast(1)} • ${members.size.coerceAtLeast(bingoCards.size)} Spieler",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                            }
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = onBack, modifier = Modifier.testTag("back_to_lobby")) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Zurück",
+                                    contentDescription = "Zurück zu Home",
                                     tint = TextPrimary
                                 )
                             }
-                        },
-                        actions = {
+
+                            // Tappable Group Name opens clean Room Action Sheet
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { showRoomMenuSheet = true }
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                                    .testTag("room_title_menu_trigger"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = room.name.ifBlank { "Party-Gruppe" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Raum-Menü",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            // Compact #CODE Copy Pill
                             Surface(
-                                onClick = {
-                                    groupNameDraft = room.name
-                                    showGroupSettingsDialog = true
-                                },
+                                onClick = { copyCode() },
                                 shape = CircleShape,
-                                color = SolarGoldContainer,
-                                border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.45f))
+                                color = ObsidianSurface,
+                                border = BorderStroke(1.dp, ObsidianBorder),
+                                modifier = Modifier
+                                    .heightIn(min = 38.dp)
+                                    .testTag("room_copy_code_pill")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "#${room.code}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ElectricViolet
+                                    )
+                                }
+                            }
+
+                            // Live Solar Gold Coin Pill
+                            Surface(
+                                onClick = { showRoomMenuSheet = true },
+                                shape = CircleShape,
+                                color = SolarGoldContainer,
+                                border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .heightIn(min = 38.dp)
+                                    .testTag("room_coins_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -275,102 +265,19 @@ fun RoomDetailScreen(
                                         imageVector = Icons.Default.MonetizationOn,
                                         contentDescription = null,
                                         tint = SolarGold,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                     Text(
                                         text = "$userCoins",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontFamily = MonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = SolarGold
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = {
-                                    groupNameDraft = room.name
-                                    showGroupSettingsDialog = true
-                                },
-                                modifier = Modifier.testTag("room_settings_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Gruppen-Einstellungen",
-                                    tint = TextSecondary
-                                )
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = ObsidianBg,
-                            titleContentColor = TextPrimary
-                        )
-                    )
-                    HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.6f))
-                    // Live Group Bingo Winners Strip (visible on every tab, tap to view friend's board!)
-                    AnimatedVisibility(visible = groupBingoWinners.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            NeonMint.copy(alpha = 0.16f),
-                                            SolarGold.copy(alpha = 0.12f)
-                                        )
-                                    )
-                                )
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.EmojiEvents,
-                                contentDescription = null,
-                                tint = SolarGold,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "BINGO:",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = MonoFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = NeonMint
-                            )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                items(groupBingoWinners, key = { it.userId }) { winner ->
-                                    val isMe = winner.userId == currentUserId
-                                    val displayWinnerName = if (isMe) "Du" else winner.userName.ifBlank { "Freund" }
-                                    Surface(
-                                        onClick = { inspectedWinnerUserId = winner.userId },
-                                        shape = CircleShape,
-                                        color = ObsidianCard,
-                                        border = BorderStroke(1.dp, NeonMint.copy(alpha = 0.55f))
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = "$displayWinnerName (${winner.bingoLineCount}×)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = TextPrimary
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Default.Visibility,
-                                                contentDescription = "Board ansehen",
-                                                tint = NeonMint,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
+                        HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.7f))
                     }
                 }
             }
@@ -378,34 +285,10 @@ fun RoomDetailScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = innerPadding.calculateTopPadding())
+                    .padding(innerPadding)
             ) {
                 when (selectedTab) {
-                    0 -> GroupOverviewTab(
-                        room = room,
-                        currentUserId = currentUserId,
-                        members = members,
-                        bingoCards = bingoCards,
-                        bets = bets,
-                        userCoins = userCoins,
-                        onOpenBingoTab = { selectedTab = 1 },
-                        onOpenBetsTab = { selectedTab = 2 },
-                        onOpenLeaderboardTab = { selectedTab = 3 },
-                        onOpenNewBet = {
-                            selectedTab = 2
-                            showNewBetDialog = true
-                        },
-                        onRevealAllBoards = {
-                            if (room.boardsRevealed) {
-                                showGroupRevealDialog = true
-                            } else {
-                                showRevealConfirmDialog = true
-                            }
-                        },
-                        onRequestNewRound = { showNewRoundDialog = true },
-                        onInspectWinner = { uid -> inspectedWinnerUserId = uid }
-                    )
-                    1 -> BingoTab(
+                    0 -> BingoTab(
                         room = room,
                         userBingoCard = userBingoCard,
                         savedBingoIdeas = savedIdeas.savedBingoItems,
@@ -420,7 +303,7 @@ fun RoomDetailScreen(
                         onGenerateAiBingo = onGenerateAiBingo,
                         onRevealAllBoards = {
                             if (room.boardsRevealed) {
-                                showGroupRevealDialog = true
+                                showRevealDialog = true
                             } else {
                                 showRevealConfirmDialog = true
                             }
@@ -428,7 +311,8 @@ fun RoomDetailScreen(
                         onRequestNewRound = { showNewRoundDialog = true },
                         onLockBingoBoard = onLockBingoBoard
                     )
-                    2 -> MarketsTab(
+
+                    1 -> MarketsTab(
                         currentUserId = currentUserId,
                         roomCreatorId = room.createdBy,
                         userCoins = userCoins,
@@ -437,9 +321,6 @@ fun RoomDetailScreen(
                         userWagers = userWagers,
                         allWagersByBet = allWagersByBet,
                         isAiLoading = isAiLoading,
-                        showNewBetDialog = showNewBetDialog,
-                        onDismissNewBetDialog = { showNewBetDialog = false },
-                        onOpenBatchBets = onOpenQuickBetsForThisGroup,
                         onRefillMyCoins = onRefillMyCoins,
                         onCreateCustomBet = onCreateCustomBet,
                         onDeleteBet = onDeleteBet,
@@ -448,14 +329,16 @@ fun RoomDetailScreen(
                         onCancelAndRefundBet = onCancelAndRefundBet,
                         onGenerateAiBets = onGenerateAiBets
                     )
-                    3 -> LeaderboardTab(
+
+                    2 -> LeaderboardTab(
+                        room = room,
                         members = members,
                         bingoCards = bingoCards,
                         currentUserId = currentUserId,
                         boardsRevealed = room.boardsRevealed,
                         onRevealAllBoards = {
                             if (room.boardsRevealed) {
-                                showGroupRevealDialog = true
+                                showRevealDialog = true
                             } else {
                                 showRevealConfirmDialog = true
                             }
@@ -465,268 +348,205 @@ fun RoomDetailScreen(
             }
         }
 
-        // Floating "+ Neue Wette" pill positioned cleanly ABOVE the floating OLED nav bar on Wetten tab
-        if (selectedTab == 2) {
-            ExtendedFloatingActionButton(
-                onClick = { showNewBetDialog = true },
-                icon = { Icon(imageVector = Icons.Default.Add, contentDescription = null) },
-                text = { Text("Neue Wette", fontWeight = FontWeight.Bold) },
-                containerColor = ElectricViolet,
-                contentColor = Color.White,
-                shape = CircleShape,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 20.dp, bottom = 92.dp)
-                    .testTag("create_bet_fab")
-            )
-        }
+        // Full-Screen Floating Live Party Reactions Overlay (non-blocking!)
+        LiveReactionOverlay(
+            latestReaction = room.latestReaction,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(top = 56.dp)
+        )
 
-        // iPhone-style Floating OLED Glass Pill Navigation Bar
-        FloatingOledNavBar(
+        // Floating 3-Tab OLED Navigation Dock + Live Reaction Trigger
+        FloatingRoomBottomDock(
             items = navItems,
             selectedIndex = selectedTab,
             onItemSelected = { selectedTab = it },
+            onSendReaction = onSendReaction,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
-    // Group Settings Dialog (Auto-saving Rename + Share + Refill + Clean Stacked Leave/Delete!)
-    if (showGroupSettingsDialog) {
-        val nameChanged = groupNameDraft.isNotBlank() && groupNameDraft.trim() != room.name
+    // Room Management Bottom Sheet (keeps main screens 100% uncluttered!)
+    if (showRoomMenuSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showRoomMenuSheet = false },
+            containerColor = ObsidianSurface,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = room.name.ifBlank { "Party-Gruppe" },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "Code #${room.code} • Runde ${room.roundNumber.coerceAtLeast(1)} • ${members.size.coerceAtLeast(1)} Spieler",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = MonoFontFamily,
+                    color = TextSecondary
+                )
+
+                Spacer(Modifier.height(4.dp))
+
+                RoomSheetActionRow(
+                    icon = Icons.Default.Share,
+                    label = "Einladungs-Link teilen",
+                    accent = ElectricViolet,
+                    onClick = {
+                        showRoomMenuSheet = false
+                        shareInviteLink()
+                    }
+                )
+                RoomSheetActionRow(
+                    icon = Icons.Default.ContentCopy,
+                    label = "Code #${room.code} kopieren",
+                    accent = TextPrimary,
+                    onClick = {
+                        showRoomMenuSheet = false
+                        copyCode()
+                    }
+                )
+                RoomSheetActionRow(
+                    icon = Icons.Default.Visibility,
+                    label = if (room.boardsRevealed) "Board-Galerie öffnen" else "Alle Boards aufdecken",
+                    accent = SolarGold,
+                    onClick = {
+                        showRoomMenuSheet = false
+                        if (room.boardsRevealed) showRevealDialog = true else showRevealConfirmDialog = true
+                    }
+                )
+                RoomSheetActionRow(
+                    icon = Icons.Default.Replay,
+                    label = "Neue Runde starten",
+                    accent = NeonMint,
+                    onClick = {
+                        showRoomMenuSheet = false
+                        showNewRoundDialog = true
+                    }
+                )
+                RoomSheetActionRow(
+                    icon = Icons.Default.MonetizationOn,
+                    label = "+500 Bonus-Coins für mich",
+                    accent = SolarGold,
+                    onClick = {
+                        showRoomMenuSheet = false
+                        onRefillMyCoins()
+                    }
+                )
+                if (isHost) {
+                    RoomSheetActionRow(
+                        icon = Icons.Default.Groups,
+                        label = "+500 Bonus-Coins für alle",
+                        accent = SolarGold,
+                        onClick = {
+                            showRoomMenuSheet = false
+                            onRefillAllCoins()
+                        }
+                    )
+                }
+                RoomSheetActionRow(
+                    icon = Icons.Default.Edit,
+                    label = "Gruppe umbenennen",
+                    accent = TextSecondary,
+                    onClick = {
+                        showRoomMenuSheet = false
+                        renameInput = room.name
+                        showRenameDialog = true
+                    }
+                )
+
+                HorizontalDivider(color = ObsidianBorder, modifier = Modifier.padding(vertical = 4.dp))
+
+                RoomSheetActionRow(
+                    icon = if (isHost) Icons.Default.DeleteOutline else Icons.AutoMirrored.Filled.ExitToApp,
+                    label = if (isHost) "Gruppe löschen" else "Gruppe verlassen",
+                    accent = CoralRed,
+                    onClick = {
+                        showRoomMenuSheet = false
+                        showLeaveOrDeleteDialog = true
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+
+    if (showRenameDialog) {
         AlertDialog(
-            onDismissRequest = { showGroupSettingsDialog = false },
+            onDismissRequest = { showRenameDialog = false },
             containerColor = ObsidianCard,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Gruppen-Einstellungen", fontWeight = FontWeight.ExtraBold) },
+            title = { Text("Gruppe umbenennen", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Gruppenname bearbeiten",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                        OutlinedTextField(
-                            value = groupNameDraft,
-                            onValueChange = { groupNameDraft = it },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_rename_group_input")
-                        )
-                        if (nameChanged) {
-                            Button(
-                                onClick = {
-                                    onRenameGroup(groupNameDraft.trim())
-                                    showGroupSettingsDialog = false
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("settings_save_rename_button")
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Neuen Namen speichern", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = ObsidianBorder)
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Freunde einladen (#${room.code})",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(
-                                onClick = { shareGroupInvite() },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("share_group_invite_button")
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Teilen", fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    val inviteUrl = "https://heinemannjustus008-boop.github.io/Party-app/play/?join=${room.code}"
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Einladungs-Link", inviteUrl))
-                                    Toast.makeText(context, "Einladungs-Link kopiert!", Toast.LENGTH_SHORT).show()
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                            ) {
-                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Link")
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = ObsidianBorder)
-
-                    // Coins Refill
-                    if (isCreator) {
-                        FilledTonalButton(
-                            onClick = {
-                                onRefillAllCoins()
-                                showGroupSettingsDialog = false
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("refill_all_coins_button")
-                        ) {
-                            Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = SolarGold, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("+500 Coins für alle Spieler", fontWeight = FontWeight.Bold)
-                        }
-                    } else {
-                        FilledTonalButton(
-                            onClick = {
-                                onRefillMyCoins()
-                                showGroupSettingsDialog = false
-                            },
-                            enabled = userCoins < 250,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = SolarGold, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (userCoins < 250) "+500 Coins nachladen" else "Genug Coins ($userCoins)",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = ObsidianBorder)
-
-                    // Full-width stacked Leave / Delete buttons (Delete guarded by 2-step confirm!)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (isCreator) {
-                            Button(
-                                onClick = {
-                                    showGroupSettingsDialog = false
-                                    showDeleteRoomConfirm = true
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = CoralRed,
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                            ) {
-                                Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Gruppe komplett löschen", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                showGroupSettingsDialog = false
-                                onLeaveGroup()
-                            },
-                            border = BorderStroke(1.dp, CoralRed.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Text("Gruppe verlassen", color = CoralRed, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    label = { Text("Neuer Name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
-                        if (nameChanged) {
-                            onRenameGroup(groupNameDraft.trim())
-                        }
-                        showGroupSettingsDialog = false
-                    }
+                        onRenameGroup(renameInput.trim())
+                        showRenameDialog = false
+                    },
+                    enabled = renameInput.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(if (nameChanged) "Speichern & Fertig" else "Fertig", fontWeight = FontWeight.Bold)
+                    Text("Speichern")
                 }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) { Text("Abbrechen") }
             }
         )
     }
 
-    // 2-Step Confirmation before deleting the entire group for all members
-    if (showDeleteRoomConfirm) {
+    if (showLeaveOrDeleteDialog) {
         AlertDialog(
-            onDismissRequest = { showDeleteRoomConfirm = false },
+            onDismissRequest = { showLeaveOrDeleteDialog = false },
             containerColor = ObsidianCard,
             shape = RoundedCornerShape(24.dp),
-            title = {
-                Text("Gruppe wirklich löschen?", fontWeight = FontWeight.ExtraBold, color = CoralRed)
-            },
+            title = { Text(if (isHost) "Gruppe löschen?" else "Gruppe verlassen?", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "Die Gruppe „${room.name}“ wird für alle Mitglieder dauerhaft entfernt. Wenn du nur rausgehen möchtest, nutze stattdessen „Gruppe verlassen“.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = if (isHost) {
+                        "\"${room.name}\" wird dauerhaft für alle Mitglieder entfernt."
+                    } else {
+                        "Du verlässt \"${room.name}\"."
+                    },
                     color = TextSecondary
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        showDeleteRoomConfirm = false
-                        onDeleteGroup()
+                        showLeaveOrDeleteDialog = false
+                        if (isHost) onDeleteGroup() else onLeaveGroup()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CoralRed, contentColor = Color.White),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Endgültig löschen", fontWeight = FontWeight.Bold)
+                    Text(if (isHost) "Löschen" else "Verlassen", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteRoomConfirm = false }) {
-                    Text("Abbrechen")
-                }
+                TextButton(onClick = { showLeaveOrDeleteDialog = false }) { Text("Abbrechen") }
             }
         )
     }
 
-    // Live Winner Bingo Verification Dialog (reveals only winning Bingo line; keeps rest blurred until full Reveal)
-    val inspectedCard = inspectedWinnerUserId?.let { uid -> bingoCards.find { it.userId == uid } }
-    if (inspectedCard != null) {
-        WinnerBingoVerifyDialog(
-            room = room,
-            card = inspectedCard,
-            currentUserId = currentUserId,
-            onDismiss = { inspectedWinnerUserId = null },
-            onRequestFullReveal = {
-                if (room.boardsRevealed) {
-                    showGroupRevealDialog = true
-                } else {
-                    showRevealConfirmDialog = true
-                }
-            }
-        )
-    }
-
-    // Confirmation Dialog before first Reveal in a round
     if (showRevealConfirmDialog) {
         RevealConfirmDialog(
             room = room,
@@ -734,28 +554,71 @@ fun RoomDetailScreen(
             onDismiss = { showRevealConfirmDialog = false },
             onConfirmReveal = {
                 onBroadcastRevealBoards()
-                showGroupRevealDialog = true
+                showRevealDialog = true
             }
         )
     }
 
-    // Group-wide Reveal Gallery Dialog
-    if (showGroupRevealDialog) {
+    if (showRevealDialog) {
         GroupRevealDialog(
             room = room,
             bingoCards = bingoCards,
             currentUserId = currentUserId,
-            onDismiss = { showGroupRevealDialog = false },
+            onDismiss = { showRevealDialog = false },
             onRequestNewRound = { showNewRoundDialog = true }
         )
     }
 
-    // Start New Round Dialog
     if (showNewRoundDialog) {
         NewRoundDialog(
             room = room,
             onDismiss = { showNewRoundDialog = false },
             onStartNewRound = onStartNewRound
         )
+    }
+
+    val verifyTarget = verifyBingoCard
+    if (verifyTarget != null) {
+        WinnerBingoVerifyDialog(
+            room = room,
+            card = verifyTarget,
+            currentUserId = currentUserId,
+            onDismiss = { verifyBingoCard = null },
+            onRequestFullReveal = { showRevealConfirmDialog = true }
+        )
+    }
+}
+
+@Composable
+private fun RoomSheetActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = ObsidianCard,
+        border = BorderStroke(1.dp, ObsidianBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (accent == CoralRed) CoralRed else TextPrimary
+            )
+        }
     }
 }

@@ -1,22 +1,19 @@
 {
-  "name": "PartyBingo & Bet",
+  "name": "PartyBingo & Wetten",
   "short_name": "PartyBingo",
-  "description": "Custom Auto-Fit Bingo & Private Freunde-Wetten – Live Cross-Play mit Android & iPhone",
-  "start_url": "./index.html",
-  "scope": "./",
+  "start_url": "./",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#000000",
   "theme_color": "#000000",
-  "lang": "de",
+  "orientation": "portrait",
   "icons": [
     {
-      "src": "./icon-180.png",
+      "src": "./icon-180.png?v=13",
       "sizes": "180x180",
       "type": "image/png"
     },
     {
-      "src": "./icon-512.png",
+      "src": "./icon-512.png?v=13",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

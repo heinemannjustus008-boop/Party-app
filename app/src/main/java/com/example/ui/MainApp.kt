@@ -25,9 +25,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private enum class AppRoute {
-    LOBBY,
-    QUICK_BINGO,
-    QUICK_BETS,
+    HOME,
     ROOM
 }
 
@@ -46,12 +44,10 @@ fun MainAppContent(
     var currentUser by remember { mutableStateOf(authRepository.currentUser) }
     var isAuthLoading by remember { mutableStateOf(false) }
     var isAiLoading by remember { mutableStateOf(false) }
-    var isCreatingRoom by remember { mutableStateOf(false) }
     val busyCellKeys = remember { mutableStateListOf<String>() }
 
-    var route by rememberSaveable { mutableStateOf(AppRoute.LOBBY) }
+    var route by rememberSaveable { mutableStateOf(AppRoute.HOME) }
     var activeRoomId by rememberSaveable { mutableStateOf<String?>(null) }
-    var preselectedQuickBetGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var roomInitialTab by rememberSaveable { mutableIntStateOf(0) }
     var userRooms by remember { mutableStateOf<List<Room>>(emptyList()) }
     var userSavedIdeas by remember { mutableStateOf(UserSavedIdeas()) }
@@ -69,7 +65,7 @@ fun MainAppContent(
             if (authUser == null) {
                 activeRoomId = null
                 currentRoom = null
-                route = AppRoute.LOBBY
+                route = AppRoute.HOME
             }
         }
     }
@@ -115,7 +111,7 @@ fun MainAppContent(
                 activeRoomId = result.getOrNull()
                 roomInitialTab = 0
                 route = AppRoute.ROOM
-                Toast.makeText(activity, "Per Einladungs-Link beigetreten (#$code)!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, "Per Link beigetreten (#$code)!", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(
                     activity,
@@ -230,7 +226,7 @@ fun MainAppContent(
                             prefs.edit().putString("nickname_${registeredUser.uid}", chosenName).apply()
                         }
                         currentUser = registeredUser
-                        Toast.makeText(activity, "Account erstellt! Willkommen, ${chosenName ?: "Freund"}!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, "Willkommen, ${chosenName ?: "Freund"}!", Toast.LENGTH_SHORT).show()
                     } else {
                         authErrorMessage = result.exceptionOrNull()?.message ?: "Registrierung fehlgeschlagen."
                     }
@@ -255,7 +251,7 @@ fun MainAppContent(
         )
     } else {
         when (route) {
-            AppRoute.LOBBY -> {
+            AppRoute.HOME -> {
                 LobbyScreen(
                     currentUserId = user.uid,
                     displayName = customNickname,
@@ -267,12 +263,12 @@ fun MainAppContent(
                         val safe = sz.coerceIn(2, 5)
                         defaultGridSize = safe
                         prefs.edit().putInt("default_grid_${user.uid}", safe).apply()
-                        Toast.makeText(activity, "Standard-Bingo auf ${safe}×${safe} gesetzt", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, "Standard-Bingo: ${safe}×${safe}", Toast.LENGTH_SHORT).show()
                     },
                     onClearAllSavedIdeas = {
                         coroutineScope.launch {
                             partyRepository.clearAllUserSavedIdeas(user.uid)
-                            Toast.makeText(activity, "Gespeicherte Ideen gelöscht", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, "Ideen geleert", Toast.LENGTH_SHORT).show()
                         }
                     },
                     onRemoveSavedBingoIdea = { idea ->
@@ -288,7 +284,7 @@ fun MainAppContent(
                     onUpdateNickname = { newName ->
                         customNickname = newName
                         prefs.edit().putString("nickname_${user.uid}", newName).apply()
-                        Toast.makeText(activity, "Spielername gespeichert: $newName", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, "Name gespeichert: $newName", Toast.LENGTH_SHORT).show()
                         coroutineScope.launch {
                             partyRepository.updateMemberDisplayNameAcrossRooms(
                                 roomIds = userRooms.map { it.id },
@@ -297,23 +293,14 @@ fun MainAppContent(
                             )
                         }
                     },
-                    onStartQuickBingo = {
-                        route = AppRoute.QUICK_BINGO
-                    },
-                    onStartQuickBets = {
-                        preselectedQuickBetGroupId = null
-                        route = AppRoute.QUICK_BETS
-                    },
                     onCreateGroup = { groupName, startingCoins ->
                         coroutineScope.launch {
-                            isCreatingRoom = true
                             val res = partyRepository.createGroup(
                                 groupName = groupName,
                                 userId = user.uid,
                                 userName = customNickname,
                                 startingCoins = startingCoins
                             )
-                            isCreatingRoom = false
                             res.onSuccess { roomId ->
                                 activeRoomId = roomId
                                 roomInitialTab = 0
@@ -328,7 +315,7 @@ fun MainAppContent(
                         coroutineScope.launch {
                             val res = partyRepository.renameRoom(roomId, newName)
                             res.onSuccess {
-                                Toast.makeText(activity, "Gruppe umbenannt in \"$newName\"", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(activity, "Umbenannt in \"$newName\"", Toast.LENGTH_SHORT).show()
                             }.onFailure {
                                 Toast.makeText(activity, it.localizedMessage ?: "Umbenennen fehlgeschlagen", Toast.LENGTH_SHORT).show()
                             }
@@ -369,7 +356,7 @@ fun MainAppContent(
                     onRoomSelected = { room, initialTab ->
                         currentRoom = room
                         activeRoomId = room.id
-                        roomInitialTab = initialTab
+                        roomInitialTab = initialTab.coerceIn(0, 2)
                         route = AppRoute.ROOM
                     },
                     onSignOut = {
@@ -378,7 +365,7 @@ fun MainAppContent(
                             currentUser = null
                             activeRoomId = null
                             currentRoom = null
-                            route = AppRoute.LOBBY
+                            route = AppRoute.HOME
                         }
                     },
                     onDeleteAccount = {
@@ -395,149 +382,14 @@ fun MainAppContent(
                                 currentUser = null
                                 activeRoomId = null
                                 currentRoom = null
-                                route = AppRoute.LOBBY
-                                Toast.makeText(activity, "Dein Account wurde dauerhaft gelöscht.", Toast.LENGTH_LONG).show()
+                                route = AppRoute.HOME
+                                Toast.makeText(activity, "Account gelöscht.", Toast.LENGTH_LONG).show()
                             }.onFailure { err ->
                                 Toast.makeText(
                                     activity,
-                                    err.localizedMessage ?: "Account konnte nicht gelöscht werden. Bitte kurz neu anmelden.",
+                                    err.localizedMessage ?: "Bitte kurz neu anmelden und erneut versuchen.",
                                     Toast.LENGTH_LONG
                                 ).show()
-                            }
-                        }
-                    }
-                )
-            }
-
-            AppRoute.QUICK_BINGO -> {
-                QuickBingoSetupScreen(
-                    existingGroups = userRooms,
-                    savedBingoIdeas = userSavedIdeas.savedBingoItems,
-                    isCreating = isCreatingRoom,
-                    isAiLoading = isAiLoading,
-                    onBack = { route = AppRoute.LOBBY },
-                    onRequestAiIdeas = { topic, onIdeasReady ->
-                        coroutineScope.launch {
-                            isAiLoading = true
-                            val result = aiRepository.generateBingoPrompts(topic, 9)
-                            result.onSuccess { ideas ->
-                                onIdeasReady(ideas)
-                            }.onFailure {
-                                Toast.makeText(activity, "KI-Ideen konnten nicht geladen werden", Toast.LENGTH_SHORT).show()
-                            }
-                            isAiLoading = false
-                        }
-                    },
-                    onFinishAndStart = { targetGroupId, newGroupName, items, preferredGridSize ->
-                        coroutineScope.launch {
-                            isCreatingRoom = true
-                            partyRepository.saveUserBingoIdeas(user.uid, items)
-                            if (targetGroupId != null) {
-                                val res = partyRepository.saveAutoFittedBingoCard(
-                                    roomId = targetGroupId,
-                                    userId = user.uid,
-                                    userName = customNickname,
-                                    prompts = items,
-                                    alsoAddToPool = true,
-                                    preferredGridSize = preferredGridSize
-                                )
-                                isCreatingRoom = false
-                                res.onSuccess {
-                                    activeRoomId = targetGroupId
-                                    roomInitialTab = 1
-                                    route = AppRoute.ROOM
-                                }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Speichern", Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                val res = partyRepository.createQuickBingoRoom(
-                                    roomName = newGroupName,
-                                    items = items,
-                                    userId = user.uid,
-                                    userName = customNickname,
-                                    preferredGridSize = preferredGridSize
-                                )
-                                isCreatingRoom = false
-                                res.onSuccess { roomId ->
-                                    activeRoomId = roomId
-                                    roomInitialTab = 1
-                                    route = AppRoute.ROOM
-                                }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Starten", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                    }
-                )
-            }
-
-            AppRoute.QUICK_BETS -> {
-                QuickBetsSetupScreen(
-                    existingGroups = userRooms,
-                    savedBetQuestions = userSavedIdeas.savedBetQuestions,
-                    preselectedGroupId = preselectedQuickBetGroupId,
-                    isCreating = isCreatingRoom,
-                    isAiLoading = isAiLoading,
-                    onBack = {
-                        if (preselectedQuickBetGroupId != null && activeRoomId == preselectedQuickBetGroupId) {
-                            preselectedQuickBetGroupId = null
-                            route = AppRoute.ROOM
-                        } else {
-                            preselectedQuickBetGroupId = null
-                            route = AppRoute.LOBBY
-                        }
-                    },
-                    onRequestAiBets = { topic, onBetsReady ->
-                        coroutineScope.launch {
-                            isAiLoading = true
-                            val result = aiRepository.generatePredictionBets(topic)
-                            result.onSuccess { generated ->
-                                onBetsReady(
-                                    generated.map { (q, opts) ->
-                                        DraftBet(question = q, category = "KI-Idee", options = opts)
-                                    }
-                                )
-                            }.onFailure {
-                                Toast.makeText(activity, "KI-Wetten konnten nicht geladen werden", Toast.LENGTH_SHORT).show()
-                            }
-                            isAiLoading = false
-                        }
-                    },
-                    onFinishAndStart = { targetGroupId, newGroupName, draftBets ->
-                        coroutineScope.launch {
-                            isCreatingRoom = true
-                            preselectedQuickBetGroupId = null
-                            partyRepository.saveUserBetQuestions(user.uid, draftBets.map { it.question })
-                            if (targetGroupId != null) {
-                                val res = partyRepository.addDraftBetsToRoom(
-                                    roomId = targetGroupId,
-                                    draftBets = draftBets,
-                                    userId = user.uid,
-                                    userName = customNickname
-                                )
-                                isCreatingRoom = false
-                                res.onSuccess {
-                                    activeRoomId = targetGroupId
-                                    roomInitialTab = 2
-                                    route = AppRoute.ROOM
-                                }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Hinzufügen", Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                val res = partyRepository.createQuickBetsRoom(
-                                    roomName = newGroupName,
-                                    draftBets = draftBets,
-                                    userId = user.uid,
-                                    userName = customNickname
-                                )
-                                isCreatingRoom = false
-                                res.onSuccess { roomId ->
-                                    activeRoomId = roomId
-                                    roomInitialTab = 2
-                                    route = AppRoute.ROOM
-                                }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Starten", Toast.LENGTH_SHORT).show()
-                                }
                             }
                         }
                     }
@@ -547,12 +399,12 @@ fun MainAppContent(
             AppRoute.ROOM -> {
                 val roomVal = currentRoom
                 if (activeRoomId == null) {
-                    route = AppRoute.LOBBY
+                    route = AppRoute.HOME
                 } else if (roomVal == null) {
                     BackHandler {
                         activeRoomId = null
                         currentRoom = null
-                        route = AppRoute.LOBBY
+                        route = AppRoute.HOME
                     }
                     Box(
                         modifier = Modifier
@@ -587,15 +439,15 @@ fun MainAppContent(
                         onBack = {
                             activeRoomId = null
                             currentRoom = null
-                            route = AppRoute.LOBBY
+                            route = AppRoute.HOME
                         },
                         onRenameGroup = { newName ->
                             coroutineScope.launch {
                                 val res = partyRepository.renameRoom(roomVal.id, newName)
                                 res.onSuccess {
-                                    Toast.makeText(activity, "Gruppenname gespeichert: $newName", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "Gespeichert: $newName", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Umbenennen", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -603,7 +455,7 @@ fun MainAppContent(
                             coroutineScope.launch {
                                 val res = partyRepository.refillMyCoins(roomVal.id, user.uid, 500)
                                 res.onSuccess {
-                                    Toast.makeText(activity, "+500 Bonus-Coins aufgeladen!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "+500 Coins aufgeladen!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
                                     Toast.makeText(activity, "Konnte Coins nicht aufladen", Toast.LENGTH_SHORT).show()
                                 }
@@ -613,7 +465,7 @@ fun MainAppContent(
                             coroutineScope.launch {
                                 val res = partyRepository.refillCoinsForAll(roomVal.id, 500)
                                 res.onSuccess {
-                                    Toast.makeText(activity, "+500 Bonus-Coins für alle Spieler!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "+500 Coins für alle!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
                                     Toast.makeText(activity, "Konnte Coins nicht aufladen", Toast.LENGTH_SHORT).show()
                                 }
@@ -625,10 +477,10 @@ fun MainAppContent(
                                 res.onSuccess {
                                     activeRoomId = null
                                     currentRoom = null
-                                    route = AppRoute.LOBBY
+                                    route = AppRoute.HOME
                                     Toast.makeText(activity, "Gruppe verlassen", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Verlassen", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -638,16 +490,22 @@ fun MainAppContent(
                                 res.onSuccess {
                                     activeRoomId = null
                                     currentRoom = null
-                                    route = AppRoute.LOBBY
+                                    route = AppRoute.HOME
                                     Toast.makeText(activity, "Gruppe gelöscht", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Löschen", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
-                        onOpenQuickBetsForThisGroup = {
-                            preselectedQuickBetGroupId = roomVal.id
-                            route = AppRoute.QUICK_BETS
+                        onSendReaction = { emoji ->
+                            coroutineScope.launch {
+                                partyRepository.sendPartyReaction(
+                                    roomId = roomVal.id,
+                                    emoji = emoji,
+                                    userId = user.uid,
+                                    userName = customNickname
+                                )
+                            }
                         },
                         onCellClicked = { cardId, cellIndex, checked ->
                             val cellKey = "${roomVal.id}:$cellIndex"
@@ -665,10 +523,10 @@ fun MainAppContent(
                                         )
                                         res.onSuccess { bonusCoins ->
                                             if (bonusCoins > 0) {
-                                                Toast.makeText(activity, "BINGO! +$bonusCoins Bonus-Coins erhalten!", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(activity, "BINGO! +$bonusCoins Bonus-Coins!", Toast.LENGTH_SHORT).show()
                                             }
                                         }.onFailure {
-                                            Toast.makeText(activity, "Feld konnte kurz nicht gespeichert werden – bitte nochmal tippen.", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(activity, "Kurz nochmal tippen.", Toast.LENGTH_SHORT).show()
                                         }
                                     } finally {
                                         busyCellKeys.remove(cellKey)
@@ -687,7 +545,7 @@ fun MainAppContent(
                                     fallbackGridSize = roomVal.gridSize
                                 )
                                 res.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Feld konnte nicht gespeichert werden", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Konnte nicht speichern", Toast.LENGTH_SHORT).show()
                                 }
                                 if (newText.isNotBlank()) {
                                     partyRepository.saveUserBingoIdeas(user.uid, listOf(newText))
@@ -698,9 +556,9 @@ fun MainAppContent(
                             coroutineScope.launch {
                                 val res = partyRepository.resizeBingoCard(roomVal.id, user.uid, newSize)
                                 res.onSuccess {
-                                    Toast.makeText(activity, "Bingo-Größe auf ${newSize}×${newSize} geändert!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "Größe: ${newSize}×${newSize}", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Größe konnte nicht geändert werden", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -716,7 +574,7 @@ fun MainAppContent(
                                 )
                                 partyRepository.saveUserBingoIdeas(user.uid, prompts)
                                 res.onSuccess {
-                                    Toast.makeText(activity, "Eigenes Bingo-Board gespeichert!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "Board gespeichert!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
                                     Toast.makeText(activity, "Fehler beim Speichern", Toast.LENGTH_SHORT).show()
                                 }
@@ -742,7 +600,7 @@ fun MainAppContent(
                                     prompts = roomVal.customPool,
                                     alsoAddToPool = false
                                 )
-                                Toast.makeText(activity, "Board passend aus dem Pool gemischt!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(activity, "Aus Pool gemischt!", Toast.LENGTH_SHORT).show()
                             }
                         },
                         onGenerateAiBingo = { count ->
@@ -760,9 +618,9 @@ fun MainAppContent(
                                         prompts = prompts,
                                         alsoAddToPool = true
                                     )
-                                    Toast.makeText(activity, "KI-Ideen übernommen & im Pool gespeichert!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "KI-Ideen übernommen!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, "KI-Generierung fehlgeschlagen", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "KI-Ideen fehlgeschlagen", Toast.LENGTH_SHORT).show()
                                 }
                                 isAiLoading = false
                             }
@@ -776,7 +634,7 @@ fun MainAppContent(
                                         partyRepository.createBet(
                                             roomId = roomVal.id,
                                             question = q,
-                                            category = "KI-Idee",
+                                            category = "KI",
                                             optionLabels = opts,
                                             userId = user.uid,
                                             userName = customNickname
@@ -789,7 +647,7 @@ fun MainAppContent(
                                 isAiLoading = false
                             }
                         },
-                        onCreateCustomBet = { question, category, options ->
+                        onCreateCustomBet = { question, category, options, closesAt ->
                             coroutineScope.launch {
                                 val res = partyRepository.createBet(
                                     roomId = roomVal.id,
@@ -797,13 +655,14 @@ fun MainAppContent(
                                     category = category,
                                     optionLabels = options,
                                     userId = user.uid,
-                                    userName = customNickname
+                                    userName = customNickname,
+                                    closesAt = closesAt
                                 )
                                 partyRepository.saveUserBetQuestions(user.uid, listOf(question))
                                 res.onSuccess {
-                                    Toast.makeText(activity, "Eigene Wette gestartet!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "Wette gestartet!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Erstellen", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -827,7 +686,7 @@ fun MainAppContent(
                                     amount = amount
                                 )
                                 result.onSuccess {
-                                    Toast.makeText(activity, "$amount Coins auf \"$optionLabel\" gesetzt!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "$amount Coins auf \"$optionLabel\"!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
                                     Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
@@ -842,9 +701,9 @@ fun MainAppContent(
                                     winningOptionLabel = winningOptionLabel
                                 )
                                 res.onSuccess {
-                                    Toast.makeText(activity, "Ausgewertet: \"$winningOptionLabel\" gewinnt! Gewinne ausgezahlt.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "Ausgewertet: \"$winningOptionLabel\" gewinnt!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Auswerten", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -852,9 +711,9 @@ fun MainAppContent(
                             coroutineScope.launch {
                                 val res = partyRepository.cancelAndRefundBet(roomVal.id, betId)
                                 res.onSuccess {
-                                    Toast.makeText(activity, "Wette storniert – alle Einsätze zurückerstattet!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "Storniert & Coins erstattet!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler beim Stornieren", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -869,7 +728,7 @@ fun MainAppContent(
                                 res.onSuccess { nextRound ->
                                     Toast.makeText(activity, "Runde $nextRound gestartet!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Konnte neue Runde nicht starten", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -879,7 +738,7 @@ fun MainAppContent(
                                 res.onSuccess {
                                     Toast.makeText(activity, "Board abgegeben!", Toast.LENGTH_SHORT).show()
                                 }.onFailure {
-                                    Toast.makeText(activity, it.localizedMessage ?: "Konnte Board nicht sperren", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, it.localizedMessage ?: "Fehler", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
