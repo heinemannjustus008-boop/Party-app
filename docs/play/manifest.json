@@ -1,43 +1,44 @@
 {
   "id": "/Party-app/play/",
-  "name": "PartyBingo & Wetten",
-  "short_name": "PartyBingo",
-  "description": "Live Party-Bingo & Freunde-Wetten in Echtzeit",
+  "name": "PartyBingo Web",
+  "short_name": "PartyBingo Web",
+  "description": "Live Party-Bingo & Freunde-Wetten im Browser",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
+  "prefer_related_applications": false,
   "background_color": "#000000",
   "theme_color": "#000000",
   "orientation": "portrait",
   "categories": ["games", "entertainment", "social"],
   "icons": [
     {
-      "src": "./icon-180.png?v=16",
+      "src": "./icon-180.png?v=17",
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icon-192.png?v=16",
+      "src": "./icon-192.png?v=17",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icon-192.png?v=16",
+      "src": "./icon-192.png?v=17",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "./icon-512.png?v=16",
+      "src": "./icon-512.png?v=17",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icon-512.png?v=16",
+      "src": "./icon-512.png?v=17",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
