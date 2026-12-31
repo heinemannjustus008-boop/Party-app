@@ -27,6 +27,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,18 +58,52 @@ fun BingoTab(
     onRequestNewRound: () -> Unit,
     onLockBingoBoard: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     var editMode by remember { mutableStateOf(false) }
     var editingCellIndex by remember { mutableStateOf<Int?>(null) }
     var editingCellText by remember { mutableStateOf("") }
     var showFullBoardEditor by remember { mutableStateOf(false) }
     var showPoolDialog by remember { mutableStateOf(false) }
     var showLockConfirmDialog by remember { mutableStateOf(false) }
+    var confettiTrigger by remember { mutableIntStateOf(0) }
 
     val gridSize = (userBingoCard?.gridSize ?: room.gridSize).coerceIn(2, 5)
     val cells = userBingoCard?.cells ?: emptyList()
     val filledCount = cells.count { it.text.isNotBlank() }
     val checkedCount = cells.count { it.checked }
     val isLocked = userBingoCard?.locked == true
+
+    val (winningCellSet, oneAwayLines) = remember(cells, gridSize) {
+        val winSet = mutableSetOf<Int>()
+        var nearLines = 0
+        if (cells.size >= gridSize * gridSize) {
+            val isOk = { idx: Int -> cells[idx].checked && cells[idx].text.isNotBlank() }
+            val lines = mutableListOf<List<Int>>()
+            for (r in 0 until gridSize) lines.add((0 until gridSize).map { c -> r * gridSize + c })
+            for (c in 0 until gridSize) lines.add((0 until gridSize).map { r -> r * gridSize + c })
+            lines.add((0 until gridSize).map { i -> i * gridSize + i })
+            lines.add((0 until gridSize).map { i -> i * gridSize + (gridSize - 1 - i) })
+            for (line in lines) {
+                val hits = line.count(isOk)
+                if (hits == gridSize) {
+                    winSet.addAll(line)
+                } else if (hits == gridSize - 1 && line.all { cells[it].text.isNotBlank() }) {
+                    nearLines++
+                }
+            }
+        }
+        winSet.toSet() to nearLines
+    }
+
+    var prevMyLines by remember(room.id) { mutableIntStateOf(userBingoCard?.bingoLineCount ?: 0) }
+    LaunchedEffect(userBingoCard?.bingoLineCount) {
+        val curr = userBingoCard?.bingoLineCount ?: 0
+        if (curr > prevMyLines) {
+            confettiTrigger++
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        prevMyLines = curr
+    }
 
     LaunchedEffect(isLocked) {
         if (isLocked) {
@@ -81,6 +117,7 @@ fun BingoTab(
         editMode = false
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -294,12 +331,42 @@ fun BingoTab(
             }
         }
 
+        // "1 Cell Away from BINGO!" Live Tension Pill (when not yet Full House)
+        AnimatedVisibility(visible = !editMode && oneAwayLines > 0 && !isFullHouse) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SolarGoldContainer,
+                border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = SolarGold, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = if (oneAwayLines == 1)
+                            "Spannend! Nur noch 1 Feld bis zum nächsten BINGO!"
+                        else
+                            "Heiß! Du stehst bei $oneAwayLines Reihen nur 1 Feld vor BINGO!",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = SolarGold
+                    )
+                }
+            }
+        }
+
         // Tactile Bright Bingo Grid — FRONT AND CENTER!
         if (userBingoCard != null && cells.isNotEmpty()) {
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = ObsidianCardElevated,
-                border = BorderStroke(1.dp, ObsidianBorder),
+                border = BorderStroke(
+                    1.dp,
+                    if (winningCellSet.isNotEmpty()) SolarGold.copy(alpha = 0.45f) else ObsidianBorder
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -319,6 +386,7 @@ fun BingoTab(
                                 val cellText = cell?.text ?: ""
                                 val isChecked = cell?.checked == true
                                 val isEmptyCell = cellText.isBlank()
+                                val isWinning = index in winningCellSet && !editMode
 
                                 val scale by animateFloatAsState(
                                     targetValue = if (isChecked && !editMode) 0.97f else 1f,
@@ -328,7 +396,8 @@ fun BingoTab(
                                 val bgColor by animateColorAsState(
                                     targetValue = when {
                                         editMode -> ElectricVioletContainer.copy(alpha = 0.65f)
-                                        isChecked -> NeonMintContainer
+                                        isWinning -> NeonMintContainer
+                                        isChecked -> NeonMintContainer.copy(alpha = 0.85f)
                                         isEmptyCell -> ObsidianBg
                                         else -> ObsidianCard
                                     },
@@ -336,6 +405,7 @@ fun BingoTab(
                                 )
                                 val borderColor = when {
                                     editMode -> ElectricViolet.copy(alpha = 0.8f)
+                                    isWinning -> SolarGold
                                     isChecked -> NeonMint
                                     isEmptyCell -> ObsidianBorder
                                     else -> ObsidianBorderBright.copy(alpha = 0.6f)
@@ -348,6 +418,7 @@ fun BingoTab(
                                         .scale(scale)
                                         .clip(RoundedCornerShape(if (gridSize >= 5) 10.dp else 16.dp))
                                         .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             if (!isLocked && (editMode || isEmptyCell)) {
                                                 editingCellIndex = index
                                                 editingCellText = cellText
@@ -358,7 +429,10 @@ fun BingoTab(
                                         .testTag("bingo_cell_$index"),
                                     shape = RoundedCornerShape(if (gridSize >= 5) 10.dp else 16.dp),
                                     color = bgColor,
-                                    border = BorderStroke(if (isChecked || editMode) 1.5.dp else 1.dp, borderColor)
+                                    border = BorderStroke(
+                                        width = if (isWinning) 2.dp else if (isChecked || editMode) 1.5.dp else 1.dp,
+                                        color = borderColor
+                                    )
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -536,6 +610,9 @@ fun BingoTab(
                 }
             }
         }
+    }
+
+    ConfettiBurstOverlay(triggerKey = confettiTrigger)
     }
 
     // Single Cell Quick-Edit Dialog

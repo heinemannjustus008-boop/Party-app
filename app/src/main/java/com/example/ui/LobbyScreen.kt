@@ -96,6 +96,26 @@ fun LobbyScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(ElectricViolet.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.22f, size.height * 0.04f),
+                        radius = size.width * 0.72f
+                    ),
+                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.22f, size.height * 0.04f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(IosPurple.copy(alpha = 0.12f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.10f),
+                        radius = size.width * 0.62f
+                    ),
+                    radius = size.width * 0.62f,
+                    center = Offset(size.width * 0.85f, size.height * 0.10f)
+                )
+            }
     ) {
         LazyColumn(
             modifier = Modifier

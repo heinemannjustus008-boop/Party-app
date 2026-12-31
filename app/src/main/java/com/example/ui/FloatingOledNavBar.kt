@@ -1,13 +1,15 @@
 package com.example.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -18,9 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,7 +41,7 @@ data class FloatingNavItem(
 )
 
 /**
- * iPhone-inspired floating frosted-glass OLED navigation pill.
+ * Flagship floating OLED glass pill navigation bar with spring micro-motion and haptics.
  * Respects WindowInsets.navigationBars so it hovers cleanly above gesture bars.
  */
 @Composable
@@ -46,6 +51,8 @@ fun FloatingOledNavBar(
     onItemSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -56,13 +63,13 @@ fun FloatingOledNavBar(
         Surface(
             shape = CircleShape,
             color = GlassNavSurface,
-            shadowElevation = 20.dp,
+            shadowElevation = 24.dp,
             border = BorderStroke(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         GlassNavBorder,
-                        Color.White.copy(alpha = 0.08f)
+                        Color.White.copy(alpha = 0.06f)
                     )
                 )
             ),
@@ -73,8 +80,8 @@ fun FloatingOledNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEachIndexed { index, item ->
@@ -87,6 +94,14 @@ fun FloatingOledNavBar(
                         targetValue = if (isSelected) item.accent else TextSecondary,
                         label = "floatingPillContent"
                     )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.08f else 0.96f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "navIconScale"
+                    )
 
                     Box(
                         modifier = Modifier
@@ -97,7 +112,12 @@ fun FloatingOledNavBar(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
-                            ) { onItemSelected(index) }
+                            ) {
+                                if (!isSelected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onItemSelected(index)
+                                }
+                            }
                             .testTag(item.testTag),
                         contentAlignment = Alignment.Center
                     ) {
@@ -109,13 +129,15 @@ fun FloatingOledNavBar(
                                 imageVector = item.icon,
                                 contentDescription = item.label,
                                 tint = contentColor,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .scale(iconScale)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = item.label,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                 color = contentColor,
                                 maxLines = 1
                             )

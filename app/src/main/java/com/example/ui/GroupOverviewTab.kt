@@ -149,6 +149,20 @@ fun GroupOverviewTab(
                     }
                 }
 
+                // Live Progress Bar (Checked if locked, Filled if open)
+                val progressFraction = if (totalCells > 0) {
+                    (if (isLocked) checkedCount else filledCount).toFloat() / totalCells.toFloat()
+                } else 0f
+                LinearProgressIndicator(
+                    progress = { progressFraction.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = if (isLocked) NeonMint else ElectricViolet,
+                    trackColor = ObsidianBg
+                )
+
                 if (winners.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(winners, key = { it.userId }) { w ->
@@ -354,18 +368,43 @@ fun GroupOverviewTab(
                     }
                 }
 
+                // Live Group Readiness Progress Bar
+                val readyFraction = lockedCount.toFloat() / sortedMembers.size.coerceAtLeast(1).toFloat()
+                LinearProgressIndicator(
+                    progress = { readyFraction.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape),
+                    color = NeonMint,
+                    trackColor = ObsidianBg
+                )
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     sortedMembers.forEach { member ->
-                        val card = bingoCards.find { it.userId == member.uid || it.userId == member.id }
-                        val isMe = member.uid == currentUserId || member.id == currentUserId
+                        val uid = member.uid.ifBlank { member.id }
+                        val card = bingoCards.find { (it.userId.ifBlank { it.id }) == uid }
+                        val isMe = uid == currentUserId
                         val locked = card?.locked == true
+                        val canPeek = card != null && (room.boardsRevealed || card.hasBingo)
                         Surface(
+                            onClick = {
+                                if (canPeek) onInspectWinner(uid)
+                                else onOpenLeaderboardTab()
+                            },
                             shape = CircleShape,
                             color = if (isMe) ElectricVioletContainer else ObsidianBg,
-                            border = BorderStroke(1.dp, if (locked) NeonMint.copy(alpha = 0.5f) else ObsidianBorder)
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    room.boardsRevealed -> SolarGold.copy(alpha = 0.55f)
+                                    locked -> NeonMint.copy(alpha = 0.5f)
+                                    else -> ObsidianBorder
+                                }
+                            )
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -384,6 +423,14 @@ fun GroupOverviewTab(
                                         imageVector = Icons.Default.Lock,
                                         contentDescription = "Abgegeben",
                                         tint = NeonMint,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                if (canPeek) {
+                                    Icon(
+                                        imageVector = Icons.Default.Visibility,
+                                        contentDescription = "Board ansehen",
+                                        tint = if (room.boardsRevealed) SolarGold else NeonMint,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }

@@ -78,6 +78,7 @@ const state = {
   bets: [],
   wagersByBet: {}, // betId -> Wager[]
   editMode: false,
+  betFilter: 'all', // 'all' | 'open' | 'resolved'
 
   // Trackers for live toasts & auto winner verify popup
   bingoTrackerRoomId: null,
@@ -94,7 +95,8 @@ const state = {
   pendingJoinCode: null,
   busyCells: new Set(),
   renderRaf: null,
-  lastViewKey: ''
+  lastViewKey: '',
+  isOnline: typeof navigator !== 'undefined' ? navigator.onLine !== false : true
 };
 
 function readInviteCodeFromUrl() {
@@ -143,6 +145,88 @@ function showToast(message, variant = '') {
     el.style.transition = 'opacity 0.25s ease';
     setTimeout(() => el.remove(), 260);
   }, 3200);
+}
+
+function buzz(pattern = 12) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch (_) {}
+}
+
+let confettiRafId = null;
+function launchConfetti() {
+  const canvas = document.getElementById('confetti-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  if (confettiRafId) {
+    cancelAnimationFrame(confettiRafId);
+    confettiRafId = null;
+  }
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const colors = ['#2fd668', '#ffd230', '#2f8cff', '#9b6bff', '#ff9f24', '#f7f8fc'];
+  const pieces = Array.from({ length: 64 }, () => {
+    const angle = (-Math.PI / 2) + (Math.random() - 0.5) * 1.45;
+    const speed = 5.5 + Math.random() * 9.5;
+    return {
+      x: w * (0.2 + Math.random() * 0.6),
+      y: h * 0.22 + (Math.random() - 0.5) * 40,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 2.5,
+      size: 6 + Math.random() * 6,
+      aspect: 0.45 + Math.random() * 0.55,
+      rot: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 0.26,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    };
+  });
+
+  const startTime = performance.now();
+  const duration = 2200;
+
+  function tick(now) {
+    const elapsed = now - startTime;
+    const progress = elapsed / duration;
+    ctx.clearRect(0, 0, w, h);
+
+    if (progress >= 1) {
+      confettiRafId = null;
+      return;
+    }
+
+    const alpha = progress > 0.72 ? Math.max(0, 1 - (progress - 0.72) / 0.28) : 1;
+    ctx.globalAlpha = alpha;
+
+    for (const p of pieces) {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.28;
+      p.vx *= 0.992;
+      p.rot += p.vRot;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size / 2, -(p.size * p.aspect) / 2, p.size, p.size * p.aspect);
+      ctx.restore();
+    }
+
+    ctx.globalAlpha = 1;
+    confettiRafId = requestAnimationFrame(tick);
+  }
+
+  confettiRafId = requestAnimationFrame(tick);
 }
 
 function generateRoomCode() {
@@ -218,6 +302,30 @@ function winningCellIndices(card) {
   if (d2.every(ok)) d2.forEach((i) => res.add(i));
 
   return res;
+}
+
+function countOneAwayBingoLines(card) {
+  const n = inferGridSize(card);
+  const cells = card?.cells || [];
+  if (cells.length < n * n) return 0;
+  const filled = (i) => (cells[i]?.text || '').trim().length > 0;
+  const ok = (i) => Boolean(cells[i]?.checked && filled(i));
+  const checkLine = (indices) => {
+    if (!indices.every(filled)) return false;
+    let checked = 0;
+    for (const i of indices) if (ok(i)) checked++;
+    return checked === n - 1;
+  };
+  let oneAway = 0;
+  for (let r = 0; r < n; r++) {
+    if (checkLine(Array.from({ length: n }, (_, c) => r * n + c))) oneAway++;
+  }
+  for (let c = 0; c < n; c++) {
+    if (checkLine(Array.from({ length: n }, (_, r) => r * n + c))) oneAway++;
+  }
+  if (checkLine(Array.from({ length: n }, (_, i) => i * n + i))) oneAway++;
+  if (checkLine(Array.from({ length: n }, (_, i) => i * n + (n - 1 - i)))) oneAway++;
+  return oneAway;
 }
 
 function buildAutoFittedBoard(rawItems, preferredGridSize = null) {
@@ -301,6 +409,7 @@ function ic(name, size = 18) {
     case 'link': return `<svg ${s}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
     case 'shuffle': return `<svg ${s}><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>`;
     case 'download': return `<svg ${s}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+    case 'fire': return `<svg ${s}><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`;
     case 'google': return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" class="svg-ic" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.02c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.12A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.28 14.27a7.2 7.2 0 0 1 0-4.54V6.61H1.29a12 12 0 0 0 0 10.78l3.99-3.12z"/><path fill="#EA4335" d="M12 4.77c1.76 0 3.35.61 4.6 1.8l3.45-3.45C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l3.99 3.12c.95-2.85 3.6-4.96 6.72-4.96z"/></svg>`;
     default: return '';
   }
@@ -740,6 +849,7 @@ async function toggleBingoCell(cellIndex) {
   const opKey = `${roomId}:${cellIndex}`;
   if (state.busyCells.has(opKey)) return;
   state.busyCells.add(opKey);
+  buzz(10);
 
   try {
     const userName = getDisplayName();
@@ -786,6 +896,8 @@ async function toggleBingoCell(cellIndex) {
     });
 
     if (awardedCoins > 0) {
+      launchConfetti();
+      buzz([20, 40, 35]);
       showToast(`BINGO! +${awardedCoins} Bonus-Coins! Spiel ruhig weiter für Full House!`, 'mint');
     }
   } catch (err) {
@@ -2241,6 +2353,13 @@ function renderRoomScreen() {
     );
     const lockedCount = state.bingoCards.filter((c) => c.locked).length;
 
+    const bingoPct = totalCells > 0
+      ? Math.round(((isLocked || checkedCount > 0 ? checkedCount : filledCount) / totalCells) * 100)
+      : 0;
+    const membersPct = sortedMembers.length > 0
+      ? Math.round((lockedCount / sortedMembers.length) * 100)
+      : 0;
+
     tabHtml = `
       <div class="section-header" style="margin-top:0">
         <span class="section-title">Spiele in dieser Gruppe</span>
@@ -2258,6 +2377,9 @@ function renderRoomScreen() {
           <span class="status-pill ${isLocked ? 'mint' : 'blue'}">
             ${isLocked ? 'Abgegeben' : `${filledCount}/${totalCells}`}
           </span>
+        </div>
+        <div class="progress-track" aria-label="Bingo Fortschritt">
+          <div class="progress-fill mint" style="width:${bingoPct}%"></div>
         </div>
         <button class="btn btn-mint btn-block" data-room-tab="bingo">
           ${ic('play', 15)} ${checkedCount > 0 ? 'Bingo weiterspielen' : 'Bingo öffnen'}
@@ -2301,6 +2423,9 @@ function renderRoomScreen() {
           </div>
           <button style="color:var(--gold);font-weight:800;font-size:0.86rem;white-space:nowrap" data-room-tab="top">Rangliste</button>
         </div>
+        <div class="progress-track" aria-label="Abgegebene Boards">
+          <div class="progress-fill" style="width:${membersPct}%"></div>
+        </div>
         <div class="chip-wrap">
           ${sortedMembers.map((m) => {
             const uid = m.uid || m.id;
@@ -2328,13 +2453,26 @@ function renderRoomScreen() {
   } else if (state.roomTab === 'bingo') {
     const myCard = state.bingoCards.find((c) => c.userId === state.user?.uid);
     const n = inferGridSize(myCard);
+    const totalCells = n * n;
     const cells = myCard?.cells || [];
     const filledCount = cells.filter((c) => (c.text || '').trim()).length;
     const isLocked = Boolean(myCard?.locked);
     if (isLocked && state.editMode) state.editMode = false;
     const winSet = myCard ? winningCellIndices(myCard) : new Set();
     const checkedCount = cells.filter((c) => c.checked).length;
-    const isFullHouse = myCard && checkedCount >= n * n && cells.every((c) => (c.text || '').trim());
+    const isFullHouse = myCard && checkedCount >= totalCells && cells.every((c) => (c.text || '').trim());
+    const oneAwayLines = myCard ? countOneAwayBingoLines(myCard) : 0;
+
+    const modeSwitchHtml = isLocked ? '' : `
+      <div class="seg-control" role="tablist" aria-label="Bingo Modus">
+        <button type="button" class="seg-btn ${!state.editMode ? 'active mint' : ''}" data-set-edit-mode="0">
+          ${ic('play', 14)} Spielen (${checkedCount}/${totalCells})
+        </button>
+        <button type="button" class="seg-btn ${state.editMode ? 'active' : ''}" data-set-edit-mode="1">
+          ${ic('edit', 14)} Bearbeiten
+        </button>
+      </div>
+    `;
 
     const bannerHtml = myCard?.hasBingo ? `
       <div class="bingo-banner">
@@ -2351,7 +2489,14 @@ function renderRoomScreen() {
       </div>
     ` : '';
 
-    const gridHtml = cells.slice(0, n * n).map((cell, idx) => {
+    const heatBannerHtml = (!state.editMode && oneAwayLines > 0 && !isFullHouse) ? `
+      <div class="heat-banner">
+        <span style="display:inline-flex;flex-shrink:0">${ic('fire', 18)}</span>
+        <span>${oneAwayLines === 1 ? 'Spannend! Nur noch 1 Feld bis zum nächsten BINGO!' : `Richtig heiß! ${oneAwayLines} Reihen nur noch 1 Feld vom BINGO entfernt!`}</span>
+      </div>
+    ` : '';
+
+    const gridHtml = cells.slice(0, totalCells).map((cell, idx) => {
       const isEmpty = !(cell.text || '').trim();
       const cls = isEmpty ? 'empty' : winSet.has(idx) ? 'winning' : cell.checked ? 'checked' : '';
       return `
@@ -2362,55 +2507,48 @@ function renderRoomScreen() {
       `;
     }).join('');
 
-    const lockOrEditHeaderHtml = isLocked
-      ? ''
-      : `
-        ${state.editMode ? `
-          <button class="btn btn-soft-blue btn-block" id="btn-exit-edit-back" style="justify-content:flex-start">
-            ${ic('back', 17)} Zurück zum Spielen
-          </button>
-        ` : ''}
-        <div class="card stack-sm" style="padding:12px">
-          <div class="row-between">
-            <strong style="font-size:0.86rem;display:inline-flex;align-items:center;gap:6px">${ic('grid', 15)} Felder-Größe</strong>
-            <span class="status-pill mint">${n * n} Felder</span>
-          </div>
-          <div class="size-picker-grid">
-            ${[2, 3, 4, 5].map((sz) => `
-              <button class="size-pill ${n === sz ? 'active' : ''}" data-resize-grid="${sz}">
-                ${sz}×${sz}<small>${sz * sz} Felder</small>
-              </button>
-            `).join('')}
-          </div>
+    const editToolsHtml = (!isLocked && state.editMode) ? `
+      <div class="card stack-sm" style="padding:12px">
+        <div class="row-between">
+          <strong style="font-size:0.86rem;display:inline-flex;align-items:center;gap:6px">${ic('grid', 15)} Felder-Größe</strong>
+          <span class="status-pill mint">${totalCells} Felder</span>
         </div>
-        <button class="btn btn-mint btn-block" id="btn-open-lock-board" ${filledCount === 0 ? 'disabled style="opacity:0.45"' : ''}>
-          Abgeben
-        </button>
-      `;
+        <div class="size-picker-grid">
+          ${[2, 3, 4, 5].map((sz) => `
+            <button type="button" class="size-pill ${n === sz ? 'active' : ''}" data-resize-grid="${sz}">
+              ${sz}×${sz}<small>${sz * sz} Felder</small>
+            </button>
+          `).join('')}
+        </div>
+        <button class="btn btn-soft-mint btn-sm btn-block" id="btn-open-autofit">${ic('sparkles', 16)} Alle Felder neu füllen (2×2–5×5)</button>
+      </div>
+    ` : '';
 
     tabHtml = `
+      ${modeSwitchHtml}
       ${bannerHtml}
-      ${lockOrEditHeaderHtml}
-      <div class="action-pill-row">
-        <button class="btn btn-soft-gold btn-sm" data-open-reveal>${ic('eye', 16)} ${room.boardsRevealed ? 'Boards ansehen' : 'Reveal'}</button>
-        <button class="btn btn-soft-blue btn-sm" data-open-new-round>${ic('refresh', 15)} Neue Runde</button>
-      </div>
-      <div class="card stack-md">
+      ${heatBannerHtml}
+      <div class="card stack-md" style="${myCard?.hasBingo ? 'border-color:rgba(255,210,48,0.52)' : ''}">
         <div class="row-between">
           <div>
             <strong>Dein ${n}×${n} Bingo-Board</strong>
-            <div class="muted">${isLocked ? 'Tippe zum Abhaken • +100 Coins pro Reihe' : (state.editMode ? 'Bearbeitungsmodus: Tippe ein Feld zum Ändern' : 'Tippe zum Abhaken • +100 Coins pro Reihe')}</div>
+            <div class="muted">${isLocked ? 'Abgegeben • Tippe zum Abhaken (+100 Coins/Reihe)' : (state.editMode ? 'Bearbeitungsmodus: Tippe ein Feld zum Ändern' : 'Tippe zum Abhaken • +100 Coins pro Reihe')}</div>
           </div>
-          ${isLocked ? '' : `
-            <button class="btn ${state.editMode ? 'btn-soft-blue' : 'btn-soft'} btn-sm" id="btn-toggle-edit">
-              ${state.editMode ? `${ic('back', 15)} Zurück` : `${ic('edit', 15)} Ändern`}
-            </button>
-          `}
+          ${isLocked ? `<span class="status-pill mint">${ic('lock', 12)} Abgegeben</span>` : `<span class="status-pill ${state.editMode ? 'blue' : 'mint'}">${checkedCount}/${totalCells}</span>`}
         </div>
         <div class="bingo-grid grid-${n}" style="grid-template-columns:repeat(${n},1fr)">
           ${gridHtml}
         </div>
-        ${isLocked ? '' : `<button class="btn btn-soft-mint btn-sm btn-block" id="btn-open-autofit">${ic('sparkles', 16)} Alle Felder neu füllen (2×2–5×5)</button>`}
+      </div>
+      ${editToolsHtml}
+      ${!isLocked ? `
+        <button class="btn btn-mint btn-block" id="btn-open-lock-board" ${filledCount === 0 ? 'disabled style="opacity:0.45"' : ''}>
+          ${ic('lock', 16)} Board abgeben (${filledCount}/${totalCells} gefüllt)
+        </button>
+      ` : ''}
+      <div class="action-pill-row">
+        <button class="btn btn-soft-gold btn-sm" data-open-reveal>${ic('eye', 16)} ${room.boardsRevealed ? 'Boards ansehen' : 'Reveal'}</button>
+        <button class="btn btn-soft-blue btn-sm" data-open-new-round>${ic('refresh', 15)} Neue Runde</button>
       </div>
     `;
   } else if (state.roomTab === 'bets') {
@@ -2424,15 +2562,31 @@ function renderRoomScreen() {
       </div>
     ` : '';
 
-    const betsHtml = state.bets.length === 0
+    const openCount = state.bets.filter((b) => b.status === 'open').length;
+    const resolvedCount = state.bets.filter((b) => b.status !== 'open').length;
+    const filteredBets = state.bets.filter((b) => {
+      if (state.betFilter === 'open') return b.status === 'open';
+      if (state.betFilter === 'resolved') return b.status !== 'open';
+      return true;
+    });
+
+    const filterBarHtml = state.bets.length > 0 ? `
+      <div class="seg-control" role="tablist" aria-label="Wetten filtern">
+        <button type="button" class="seg-btn ${state.betFilter === 'all' ? 'active' : ''}" data-bet-filter="all">Alle (${state.bets.length})</button>
+        <button type="button" class="seg-btn ${state.betFilter === 'open' ? 'active' : ''}" data-bet-filter="open">Offen (${openCount})</button>
+        <button type="button" class="seg-btn ${state.betFilter === 'resolved' ? 'active mint' : ''}" data-bet-filter="resolved">Beendet (${resolvedCount})</button>
+      </div>
+    ` : '';
+
+    const betsHtml = filteredBets.length === 0
       ? `
         <div class="empty-state">
           <div class="card-icon-badge blue" style="margin:0 auto 10px;width:52px;height:52px;border-radius:50%">${ic('trend', 24)}</div>
-          <strong>Noch keine Wetten offen</strong>
-          <div class="muted" style="margin-top:6px">Erstelle die erste Freunde-Wette für "${esc(room.name)}"!</div>
+          <strong>${state.bets.length === 0 ? 'Noch keine Wetten offen' : 'Keine Wetten in diesem Filter'}</strong>
+          <div class="muted" style="margin-top:6px">${state.bets.length === 0 ? `Erstelle die erste Freunde-Wette für "${esc(room.name)}"!` : 'Wechsle oben den Filter oder starte eine neue Wette.'}</div>
         </div>
       `
-      : state.bets.map((bet) => {
+      : filteredBets.map((bet) => {
           const opts = resolvedBetOptions(bet);
           const totalPool = opts.reduce((acc, o) => acc + Number(o.totalCoins || 0), 0);
           const wagers = state.wagersByBet[bet.id] || [];
@@ -2481,6 +2635,7 @@ function renderRoomScreen() {
     tabHtml = `
       ${lowCoinsBanner}
       <button class="btn btn-primary btn-block" id="btn-open-create-bet">${ic('plus', 17)} Neue Wette erstellen</button>
+      ${filterBarHtml}
       <div class="stack-md">${betsHtml}</div>
     `;
   } else {
@@ -2636,12 +2791,16 @@ function render() {
   const preserveScroll = viewKey === state.lastViewKey;
   const scrollY = preserveScroll ? window.scrollY : 0;
 
+  const offlineHtml = !state.isOnline
+    ? `<div class="offline-banner" role="status">Keine Internetverbindung – Änderungen werden synchronisiert, sobald du wieder online bist.</div>`
+    : '';
+
   if (!state.user) {
-    root.innerHTML = renderAuthScreen();
+    root.innerHTML = offlineHtml + renderAuthScreen();
   } else if (state.screen === 'room') {
-    root.innerHTML = renderRoomScreen();
+    root.innerHTML = offlineHtml + renderRoomScreen();
   } else {
-    root.innerHTML = renderLobbyScreen();
+    root.innerHTML = offlineHtml + renderLobbyScreen();
   }
 
   state.lastViewKey = viewKey;
@@ -2811,6 +2970,22 @@ function bindScreenEvents() {
     b.addEventListener('click', () => openModal({ type: 'newRound', pendingMode: null }));
   });
 
+  document.querySelectorAll('[data-set-edit-mode]').forEach((b) => {
+    b.addEventListener('click', () => {
+      buzz(8);
+      state.editMode = b.dataset.setEditMode === '1';
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-bet-filter]').forEach((b) => {
+    b.addEventListener('click', () => {
+      buzz(8);
+      state.betFilter = b.dataset.betFilter || 'all';
+      render();
+    });
+  });
+
   document.getElementById('btn-toggle-edit')?.addEventListener('click', () => {
     state.editMode = !state.editMode;
     render();
@@ -2874,6 +3049,17 @@ window.addEventListener('beforeinstallprompt', (e) => {
 window.addEventListener('appinstalled', () => {
   state.deferredInstallPrompt = null;
   render();
+});
+
+window.addEventListener('online', () => {
+  state.isOnline = true;
+  showToast('Wieder online!', 'mint');
+  scheduleRender();
+});
+
+window.addEventListener('offline', () => {
+  state.isOnline = false;
+  scheduleRender();
 });
 
 getRedirectResult(auth).catch((err) => {
