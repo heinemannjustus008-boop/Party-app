@@ -74,17 +74,6 @@ fun GroupOverviewTab(
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Clear section heading so the user immediately knows what to tap
-        Text(
-            text = "SPIELE IN DIESER GRUPPE",
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = MonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
-            color = TextSecondary,
-            modifier = Modifier.padding(start = 4.dp)
-        )
-
         // 1. Primary Game Card: BINGO (1 unmistakable full-width CTA!)
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -115,7 +104,7 @@ fun GroupOverviewTab(
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Party-Bingo",
+                            text = "Bingo",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = TextPrimary,
@@ -123,9 +112,9 @@ fun GroupOverviewTab(
                         )
                         Text(
                             text = if (isLocked)
-                                "${gridSize}×${gridSize} • $checkedCount/$totalCells abgehakt"
+                                "${gridSize}×${gridSize} • $checkedCount/$totalCells"
                             else
-                                "${gridSize}×${gridSize} • $filledCount/$totalCells Felder ausgefüllt",
+                                "${gridSize}×${gridSize} • $filledCount/$totalCells gefüllt",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
                             maxLines = 1,
@@ -246,7 +235,7 @@ fun GroupOverviewTab(
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Freunde-Wetten",
+                            text = "Wetten",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = TextPrimary,
@@ -254,9 +243,9 @@ fun GroupOverviewTab(
                         )
                         Text(
                             text = if (openBets.isEmpty())
-                                "Stelle eine Frage & tippt mit Spiel-Coins"
+                                "Noch keine offen"
                             else
-                                "${openBets.size} offene ${if (openBets.size == 1) "Wette" else "Wetten"} • Pot $totalOpenPot Coins",
+                                "${openBets.size} offen • Pot $totalOpenPot",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
                             maxLines = 1,
@@ -352,13 +341,13 @@ fun GroupOverviewTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Mitglieder (${sortedMembers.size})",
+                            text = "Spieler (${sortedMembers.size})",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = TextPrimary
                         )
                         Text(
-                            text = "$lockedCount/${sortedMembers.size.coerceAtLeast(1)} Bingo-Boards abgegeben",
+                            text = "$lockedCount/${sortedMembers.size.coerceAtLeast(1)} bereit",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -441,16 +430,7 @@ fun GroupOverviewTab(
             }
         }
 
-        // 4. Quiet Secondary Round Actions (clearly separated so primary game buttons stand out)
-        Text(
-            text = "RUNDEN-OPTIONEN",
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = MonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
-            color = TextMuted,
-            modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-        )
+        // 4. Compact Action Row (Reveal / Neu / Einladen)
 
         Row(
             modifier = Modifier.fillMaxWidth(),

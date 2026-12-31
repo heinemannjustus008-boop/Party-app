@@ -19,23 +19,23 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" />
 
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
 </head>
 <body>
   <div id="app" class="app-shell">
     <div class="boot-screen">
       <img src="./icon-180.png" alt="PartyBingo &amp; Bet" class="boot-icon" />
       <div class="boot-title">PartyBingo &amp; Bet</div>
-      <div class="boot-sub">Lade Live-Verbindung…</div>
+      <div class="boot-sub">Lade…</div>
     </div>
   </div>
 
   <!-- Confetti, Toast & Modal Roots -->
-  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true" style="display:none"></canvas>
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
   <div id="modal-root"></div>
 
-  <script type="module" src="./app.js?v=11"></script>
+  <script type="module" src="./app.js?v=12"></script>
   <script>
     if ('serviceWorker' in navigator) {
       let reloaded = false;

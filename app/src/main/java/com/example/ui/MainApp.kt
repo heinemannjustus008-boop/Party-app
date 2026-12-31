@@ -187,19 +187,70 @@ fun MainAppContent(
     }
 
     if (user == null) {
+        var authErrorMessage by remember { mutableStateOf<String?>(null) }
         AuthScreen(
             onSignInClicked = {
                 coroutineScope.launch {
+                    authErrorMessage = null
                     isAuthLoading = true
                     val result = authRepository.signInWithGoogle(activity, activity)
                     isAuthLoading = false
                     if (result.isSuccess) {
                         currentUser = authRepository.currentUser
                     } else {
-                        Toast.makeText(activity, "Anmeldung abgebrochen oder fehlgeschlagen", Toast.LENGTH_SHORT).show()
+                        authErrorMessage = result.exceptionOrNull()?.message
+                            ?: "Google-Anmeldung abgebrochen oder fehlgeschlagen."
                     }
                 }
             },
+            onEmailSignIn = { email, password ->
+                coroutineScope.launch {
+                    authErrorMessage = null
+                    isAuthLoading = true
+                    val result = authRepository.signInWithEmail(email, password)
+                    isAuthLoading = false
+                    if (result.isSuccess) {
+                        currentUser = authRepository.currentUser
+                        Toast.makeText(activity, "Willkommen zurück!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        authErrorMessage = result.exceptionOrNull()?.message ?: "Anmeldung fehlgeschlagen."
+                    }
+                }
+            },
+            onEmailRegister = { email, password, displayName ->
+                coroutineScope.launch {
+                    authErrorMessage = null
+                    isAuthLoading = true
+                    val result = authRepository.registerWithEmail(email, password, displayName)
+                    isAuthLoading = false
+                    if (result.isSuccess) {
+                        val registeredUser = authRepository.currentUser
+                        val chosenName = result.getOrNull()
+                        if (registeredUser != null && !chosenName.isNullOrBlank()) {
+                            prefs.edit().putString("nickname_${registeredUser.uid}", chosenName).apply()
+                        }
+                        currentUser = registeredUser
+                        Toast.makeText(activity, "Account erstellt! Willkommen, ${chosenName ?: "Freund"}!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        authErrorMessage = result.exceptionOrNull()?.message ?: "Registrierung fehlgeschlagen."
+                    }
+                }
+            },
+            onResetPassword = { email ->
+                coroutineScope.launch {
+                    authErrorMessage = null
+                    isAuthLoading = true
+                    val result = authRepository.sendPasswordReset(email)
+                    isAuthLoading = false
+                    if (result.isSuccess) {
+                        Toast.makeText(activity, "Reset-Link an ${email.trim()} gesendet!", Toast.LENGTH_LONG).show()
+                    } else {
+                        authErrorMessage = result.exceptionOrNull()?.message ?: "Reset-Link konnte nicht gesendet werden."
+                    }
+                }
+            },
+            errorMessage = authErrorMessage,
+            onClearError = { authErrorMessage = null },
             isLoading = isAuthLoading
         )
     } else {

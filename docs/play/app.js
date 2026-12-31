@@ -95,7 +95,12 @@ const state = {
   pendingJoinCode: null,
   busyCells: new Set(),
   renderRaf: null,
+  renderTimer: null,
   lastViewKey: '',
+  lastRenderedHtml: '',
+  isScrolling: false,
+  scrollSettleTimer: null,
+  pendingScrollRender: false,
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine !== false : true
 };
 
@@ -170,12 +175,13 @@ function launchConfetti() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = window.innerWidth;
   const h = window.innerHeight;
+  canvas.style.display = 'block';
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const colors = ['#2fd668', '#ffd230', '#2f8cff', '#9b6bff', '#ff9f24', '#f7f8fc'];
-  const pieces = Array.from({ length: 64 }, () => {
+  const pieces = Array.from({ length: 56 }, () => {
     const angle = (-Math.PI / 2) + (Math.random() - 0.5) * 1.45;
     const speed = 5.5 + Math.random() * 9.5;
     return {
@@ -192,7 +198,7 @@ function launchConfetti() {
   });
 
   const startTime = performance.now();
-  const duration = 2200;
+  const duration = 2000;
 
   function tick(now) {
     const elapsed = now - startTime;
@@ -201,6 +207,9 @@ function launchConfetti() {
 
     if (progress >= 1) {
       confettiRafId = null;
+      canvas.style.display = 'none';
+      canvas.width = 0;
+      canvas.height = 0;
       return;
     }
 
@@ -851,8 +860,43 @@ async function toggleBingoCell(cellIndex) {
   state.busyCells.add(opKey);
   buzz(10);
 
+  // Optimistic instant local UI update (0ms tap response!)
+  const userName = getDisplayName();
+  const localIdx = state.bingoCards.findIndex((c) => (c.userId || c.id) === uid);
+  const prevCardSnapshot = localIdx >= 0 ? state.bingoCards[localIdx] : null;
+  let optimisticNewBingo = false;
+
+  if (prevCardSnapshot && prevCardSnapshot.cells?.[cellIndex]) {
+    const targetCell = prevCardSnapshot.cells[cellIndex];
+    if ((targetCell.text || '').trim()) {
+      const nextCells = prevCardSnapshot.cells.map((c, idx) =>
+        idx === cellIndex
+          ? {
+              ...c,
+              checked: !c.checked,
+              checkedByUid: !c.checked ? uid : null,
+              checkedByName: !c.checked ? userName : null
+            }
+          : c
+      );
+      const g = inferGridSize(prevCardSnapshot);
+      const oldLines = Number(prevCardSnapshot.bingoLineCount || 0);
+      const newLines = countBingoLines(nextCells, g);
+      optimisticNewBingo = newLines > oldLines;
+      state.bingoCards = state.bingoCards.map((c, i) =>
+        i === localIdx
+          ? { ...c, cells: nextCells, hasBingo: newLines > 0, bingoLineCount: newLines }
+          : c
+      );
+      render();
+      if (optimisticNewBingo) {
+        launchConfetti();
+        buzz([20, 40, 35]);
+      }
+    }
+  }
+
   try {
-    const userName = getDisplayName();
     const cardRef = doc(db, 'rooms', roomId, 'bingo_cards', uid);
     const memberRef = doc(db, 'rooms', roomId, 'members', uid);
 
@@ -896,13 +940,19 @@ async function toggleBingoCell(cellIndex) {
     });
 
     if (awardedCoins > 0) {
-      launchConfetti();
-      buzz([20, 40, 35]);
-      showToast(`BINGO! +${awardedCoins} Bonus-Coins! Spiel ruhig weiter für Full House!`, 'mint');
+      if (!optimisticNewBingo) {
+        launchConfetti();
+        buzz([20, 40, 35]);
+      }
+      showToast(`BINGO! +${awardedCoins} Coins!`, 'mint');
     }
   } catch (err) {
     console.error('Toggle cell error:', err);
-    showToast('Feld konnte kurz nicht gespeichert werden – bitte nochmal tippen.', 'red');
+    if (prevCardSnapshot && localIdx >= 0) {
+      state.bingoCards = state.bingoCards.map((c, i) => (i === localIdx ? prevCardSnapshot : c));
+      render();
+    }
+    showToast('Kurz nicht gespeichert – bitte nochmal tippen.', 'red');
   } finally {
     state.busyCells.delete(opKey);
   }
@@ -2070,8 +2120,8 @@ function renderAuthScreen() {
     <div class="invite-banner">
       <div class="card-icon-badge mint">${ic('link', 19)}</div>
       <div style="flex:1;min-width:0">
-        <strong style="color:var(--mint);display:block">Gruppen-Einladung (#${esc(state.pendingJoinCode)})</strong>
-        <span class="muted">Kurz anmelden — danach trittst du der Gruppe automatisch bei!</span>
+        <strong style="color:var(--mint);display:block">Einladung #${esc(state.pendingJoinCode)}</strong>
+        <span class="muted">Kurz anmelden zum Beitreten</span>
       </div>
     </div>
   ` : '';
@@ -2080,44 +2130,38 @@ function renderAuthScreen() {
     <div class="auth-screen" style="min-height:auto;padding-top:26px;padding-bottom:36px">
       <img src="./icon-180.png" alt="PartyBingo &amp; Bet" class="auth-icon" />
       <div class="auth-title">PartyBingo &amp; Bet</div>
-      <div class="auth-sub">
-        Spiele Custom Auto-Fit Bingo &amp; private Freunde-Wetten live zusammen mit Android &amp; iPhone.
-      </div>
       ${inviteBanner}
-      <button class="google-btn" id="btn-google-signin" style="width:100%;max-width:340px">
-        ${ic('google', 19)}
-        <span>Mit Google anmelden</span>
-      </button>
-
-      <div class="muted" style="margin:4px 0 0;font-weight:700">— oder mit E-Mail (ohne Google) —</div>
 
       <form id="email-auth-form" class="card stack-sm" style="width:100%;max-width:340px;text-align:left">
-        <div class="quick-grid">
-          <button type="button" class="btn ${!isReg ? 'btn-primary' : 'btn-soft'} btn-sm" id="btn-mode-login">Anmelden</button>
-          <button type="button" class="btn ${isReg ? 'btn-mint' : 'btn-soft'} btn-sm" id="btn-mode-register">Neu registrieren</button>
+        <div class="seg-control">
+          <button type="button" class="seg-btn ${!isReg ? 'active' : ''}" id="btn-mode-login">Anmelden</button>
+          <button type="button" class="seg-btn ${isReg ? 'active mint' : ''}" id="btn-mode-register">Registrieren</button>
         </div>
         ${isReg ? `
           <div>
-            <label class="field-label">Dein Name (Nickname)</label>
+            <label class="field-label">Name</label>
             <input id="auth-name" class="input" type="text" placeholder="z. B. Lena" autocomplete="name" />
           </div>
         ` : ''}
         <div>
-          <label class="field-label">E-Mail-Adresse</label>
-          <input id="auth-email" class="input" type="email" placeholder="name@icloud.com" autocomplete="email" required />
+          <label class="field-label">E-Mail</label>
+          <input id="auth-email" class="input" type="email" placeholder="name@beispiel.de" autocomplete="email" required />
         </div>
         <div>
-          <label class="field-label">Passwort (mind. 6 Zeichen)</label>
-          <input id="auth-password" class="input" type="password" placeholder="••••••" autocomplete="${isReg ? 'new-password' : 'current-password'}" required />
+          <label class="field-label">Passwort</label>
+          <input id="auth-password" class="input" type="password" placeholder="Mind. 6 Zeichen" autocomplete="${isReg ? 'new-password' : 'current-password'}" required />
         </div>
         <button type="submit" class="btn ${isReg ? 'btn-mint' : 'btn-primary'} btn-block" style="margin-top:4px">
-          ${isReg ? 'Konto erstellen & loslegen' : 'Mit E-Mail anmelden'}
+          ${isReg ? 'Konto erstellen' : 'Anmelden'}
         </button>
       </form>
 
-      <div class="muted" style="margin-top:4px;max-width:320px">
-        Gleiche Gruppen &amp; Live-Sync wie in der Android-App.
-      </div>
+      <div class="muted" style="margin:2px 0;font-weight:700;font-size:0.75rem;letter-spacing:0.08em">ODER</div>
+
+      <button class="google-btn" id="btn-google-signin" style="width:100%;max-width:340px">
+        ${ic('google', 19)}
+        <span>Mit Google anmelden</span>
+      </button>
     </div>
   `;
 }
@@ -2130,7 +2174,7 @@ function renderCompactGroupRowHtml(r) {
       <div style="flex:1;min-width:0;text-align:left">
         <div class="compact-group-title">${esc(r.name)}</div>
         <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-          Runde ${Math.max(1, Number(r.roundNumber || 1))} • ${g}×${g} Bingo • ${(r.memberUids || []).length} Spieler
+          Runde ${Math.max(1, Number(r.roundNumber || 1))} • ${g}×${g} • ${(r.memberUids || []).length} Spieler
         </div>
       </div>
       <span style="color:var(--text-sec);display:inline-flex">${ic('arrow', 18)}</span>
@@ -2177,17 +2221,18 @@ function renderLobbyScreen() {
     const previewGroups = state.rooms.length === 0
       ? `
         <div class="empty-state">
-          <div class="card-icon-badge blue" style="margin:0 auto 10px;width:52px;height:52px;border-radius:50%">${ic('groups', 26)}</div>
-          <strong>Noch keine Freundesgruppe</strong>
-          <div class="muted" style="margin:6px 0 14px">Erstelle deine erste Gruppe für Bingo &amp; Wetten!</div>
-          <button class="btn btn-primary btn-sm" id="btn-new-group-empty">${ic('plus', 16)} Erste Gruppe erstellen</button>
+          <div class="card-icon-badge blue" style="margin:0 auto 10px;width:48px;height:48px;border-radius:50%">${ic('groups', 24)}</div>
+          <strong>Noch keine Gruppe</strong>
+          <div style="margin-top:12px">
+            <button class="btn btn-primary btn-sm" id="btn-new-group-empty">${ic('plus', 16)} Gruppe erstellen</button>
+          </div>
         </div>
       `
       : state.rooms.slice(0, 4).map(renderCompactGroupRowHtml).join('');
 
     content = `
       <div class="hero-card">
-        <h1 class="hero-title" style="margin-bottom:14px">Bereit für deine Runde?</h1>
+        <h1 class="hero-title" style="margin-bottom:14px">Los geht’s, ${esc(displayName)}</h1>
         <div class="hero-stat-grid">
           <button class="hero-stat-box compact" data-lobby-tab="groups">
             <span class="hero-stat-val" style="color:var(--mint)">${state.rooms.length}</span>
@@ -2199,14 +2244,14 @@ function renderLobbyScreen() {
           </button>
         </div>
         <div class="quick-grid">
-          <button class="btn btn-sm" data-lobby-tab="games" style="background:#ffffff;color:#111114">${ic('games', 17)} Spiel starten</button>
+          <button class="btn btn-sm" data-lobby-tab="games" style="background:#ffffff;color:#111114">${ic('games', 17)} Spielen</button>
           <button class="btn btn-sm" id="btn-open-join-modal" style="background:rgba(0,0,0,0.32);border:1px solid rgba(255,255,255,0.25);color:#ffffff">${ic('hash', 16)} Beitreten</button>
         </div>
       </div>
 
       <div class="section-header">
-        <span class="section-title">Schnellzugriff</span>
-        ${state.rooms.length > 0 ? `<button style="color:var(--blue);font-weight:800;font-size:0.86rem" data-lobby-tab="groups">Verwalten</button>` : ''}
+        <span class="section-title">Gruppen</span>
+        ${state.rooms.length > 0 ? `<button style="color:var(--blue);font-weight:800;font-size:0.86rem" data-lobby-tab="groups">Alle</button>` : ''}
       </div>
       <div class="stack-sm">${previewGroups}</div>
     `;
@@ -2219,16 +2264,13 @@ function renderLobbyScreen() {
     ).join('');
 
     content = `
-      <div>
-        <h2 style="margin:0;font-size:1.45rem;font-weight:800">Spiele starten</h2>
-        <div class="muted" style="margin-top:3px">Wähle ein Spiel für deine Gruppe oder starte eine neue Runde</div>
-      </div>
+      <h2 style="margin:0;font-size:1.35rem;font-weight:800">Spiele</h2>
 
       <button class="card" id="btn-games-bingo" style="text-align:left;border-color:rgba(48,209,88,0.45);display:flex;align-items:center;gap:14px">
         <div class="card-icon-badge mint lg">${ic('grid', 26)}</div>
         <div style="flex:1;min-width:0">
-          <div style="font-size:1.08rem;font-weight:800">Party-Bingo</div>
-          <div class="muted">2×2 bis 5×5 Felder wählen, eigene Insider eintragen &amp; live spielen</div>
+          <div style="font-size:1.08rem;font-weight:800">Bingo</div>
+          <div class="muted">2×2 bis 5×5 • Eigene Felder</div>
         </div>
         <span style="color:var(--mint);display:inline-flex">${ic('arrow', 18)}</span>
       </button>
@@ -2236,51 +2278,41 @@ function renderLobbyScreen() {
       <button class="card" id="btn-games-bets" style="text-align:left;border-color:rgba(255,159,10,0.45);display:flex;align-items:center;gap:14px">
         <div class="card-icon-badge orange lg">${ic('trend', 26)}</div>
         <div style="flex:1;min-width:0">
-          <div style="font-size:1.08rem;font-weight:800">Freunde-Wetten</div>
-          <div class="muted">Ja/Nein oder eigene Antworten – tippt mit Spiel-Coins gegeneinander</div>
+          <div style="font-size:1.08rem;font-weight:800">Wetten</div>
+          <div class="muted">Ja/Nein &amp; Live-Quoten</div>
         </div>
         <span style="color:var(--orange);display:inline-flex">${ic('arrow', 18)}</span>
       </button>
 
-      <div class="card stack-md">
-        <div style="display:flex;align-items:center;gap:10px">
-          <span style="color:var(--mint);display:inline-flex">${ic('bookmark', 20)}</span>
-          <div>
-            <div style="font-weight:800">Gespeicherte Ideen (Account)</div>
-            <div class="muted" style="margin-top:2px">Wird automatisch gespeichert &amp; in neuen Runden vorgeschlagen</div>
+      ${totalSaved > 0 ? `
+        <div class="card stack-md">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="color:var(--mint);display:inline-flex">${ic('bookmark', 18)}</span>
+            <strong style="font-size:0.96rem">Gespeicherte Ideen</strong>
           </div>
+          ${savedBingoHtml ? `<div class="stack-sm"><div class="field-label" style="color:var(--mint);margin:0">Bingo (${state.savedBingoItems.length})</div><div class="chip-wrap">${savedBingoHtml}</div></div>` : ''}
+          ${savedBetsHtml ? `<div class="stack-sm"><div class="field-label" style="color:var(--blue);margin:0">Wetten (${state.savedBetQuestions.length})</div><div class="chip-wrap">${savedBetsHtml}</div></div>` : ''}
         </div>
-        ${totalSaved === 0
-          ? `<div class="muted">Noch nichts gespeichert — tippe einfach eigene Bingo-Felder oder Wettfragen ein!</div>`
-          : `
-            ${savedBingoHtml ? `<div class="stack-sm"><div class="field-label" style="color:var(--mint);margin:0">Bingo-Ideen (${state.savedBingoItems.length})</div><div class="chip-wrap">${savedBingoHtml}</div></div>` : ''}
-            ${savedBetsHtml ? `<div class="stack-sm"><div class="field-label" style="color:var(--blue);margin:0">Wettfragen (${state.savedBetQuestions.length})</div><div class="chip-wrap">${savedBetsHtml}</div></div>` : ''}
-          `
-        }
-      </div>
+      ` : ''}
     `;
   } else {
     const groupsHtml = state.rooms.length === 0
       ? `
         <div class="empty-state">
-          <div class="card-icon-badge blue" style="margin:0 auto 10px;width:52px;height:52px;border-radius:50%">${ic('groups', 26)}</div>
-          <strong>Noch keine Freundesgruppe</strong>
-          <div class="muted" style="margin-top:6px">Erstelle eine neue Gruppe oder tritt mit einem #Code deiner Freunde bei!</div>
+          <div class="card-icon-badge blue" style="margin:0 auto 10px;width:48px;height:48px;border-radius:50%">${ic('groups', 24)}</div>
+          <strong>Noch keine Gruppe</strong>
         </div>
       `
       : state.rooms.map(renderGroupCardHtml).join('');
 
     content = `
       <div class="row-between">
-        <div>
-          <h2 style="margin:0;font-size:1.45rem;font-weight:800">Deine Gruppen</h2>
-          <div class="muted">Alle Freundesgruppen mit Bingo &amp; Wetten</div>
-        </div>
+        <h2 style="margin:0;font-size:1.35rem;font-weight:800">Gruppen</h2>
         <span class="code-chip">${state.rooms.length} aktiv</span>
       </div>
       <div class="quick-grid">
-        <button class="btn btn-primary" id="btn-new-group">${ic('plus', 17)} Neue Gruppe</button>
-        <button class="btn btn-soft" id="btn-open-join-modal">${ic('hash', 16)} Code eingeben</button>
+        <button class="btn btn-primary" id="btn-new-group">${ic('plus', 17)} Neu</button>
+        <button class="btn btn-soft" id="btn-open-join-modal">${ic('hash', 16)} Code</button>
       </div>
       <div class="stack-md">${groupsHtml}</div>
     `;
@@ -2361,17 +2393,13 @@ function renderRoomScreen() {
       : 0;
 
     tabHtml = `
-      <div class="section-header" style="margin-top:0">
-        <span class="section-title">Spiele in dieser Gruppe</span>
-      </div>
-
       <div class="card stack-md" style="border-color:rgba(48,209,88,0.42)">
         <div class="row-between">
           <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1">
             <div class="card-icon-badge mint">${ic('grid', 20)}</div>
             <div style="min-width:0;flex:1">
               <strong style="font-size:1.05rem;display:block">Bingo</strong>
-              <div class="muted">${n}×${n} • ${checkedCount}/${totalCells} abgehakt</div>
+              <div class="muted">${n}×${n} • ${checkedCount}/${totalCells}</div>
             </div>
           </div>
           <span class="status-pill ${isLocked ? 'mint' : 'blue'}">
@@ -2382,7 +2410,7 @@ function renderRoomScreen() {
           <div class="progress-fill mint" style="width:${bingoPct}%"></div>
         </div>
         <button class="btn btn-mint btn-block" data-room-tab="bingo">
-          ${ic('play', 15)} ${checkedCount > 0 ? 'Bingo weiterspielen' : 'Bingo öffnen'}
+          ${ic('play', 15)} ${checkedCount > 0 ? 'Weiterspielen' : 'Bingo öffnen'}
         </button>
       </div>
 
@@ -2391,8 +2419,8 @@ function renderRoomScreen() {
           <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1">
             <div class="card-icon-badge blue">${ic('trend', 20)}</div>
             <div style="min-width:0;flex:1">
-              <strong style="font-size:1.05rem;display:block">Freunde-Wetten</strong>
-              <div class="muted">${openBets.length === 0 ? 'Noch keine offene Wette' : `${openBets.length} offen • Pot ${totalOpenPot} Coins`}</div>
+              <strong style="font-size:1.05rem;display:block">Wetten</strong>
+              <div class="muted">${openBets.length === 0 ? 'Noch keine offen' : `${openBets.length} offen • Pot ${totalOpenPot}`}</div>
             </div>
           </div>
           ${openBets.length > 0 ? `<span class="status-pill blue">${openBets.length} offen</span>` : ''}
@@ -2403,14 +2431,14 @@ function renderRoomScreen() {
             <button class="card" data-room-tab="bets" style="text-align:left;background:var(--bg);padding:11px 13px;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:10px">
               <div style="min-width:0;flex:1">
                 <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(b.question)}</div>
-                <div class="muted" style="font-size:0.76rem">Pot: ${pot} Coins • ${resolvedBetOptions(b).map((o) => esc(o.label)).join(' / ')}</div>
+                <div class="muted" style="font-size:0.76rem">Pot ${pot} • ${resolvedBetOptions(b).map((o) => esc(o.label)).join(' / ')}</div>
               </div>
               <span style="color:var(--blue);display:inline-flex">${ic('arrow', 16)}</span>
             </button>
           `;
         }).join('')}</div>` : ''}
         ${openBets.length === 0
-          ? `<button class="btn btn-primary btn-block" id="btn-ov-new-bet">${ic('plus', 16)} Erste Wette starten</button>`
+          ? `<button class="btn btn-primary btn-block" id="btn-ov-new-bet">${ic('plus', 16)} Wette starten</button>`
           : `<button class="btn btn-primary btn-block" data-room-tab="bets">${ic('arrow', 16)} Zu den Wetten</button>`
         }
       </div>
@@ -2418,8 +2446,8 @@ function renderRoomScreen() {
       <div class="card stack-md">
         <div class="row-between">
           <div>
-            <strong style="font-size:1.02rem;display:block">Mitglieder</strong>
-            <div class="muted">${lockedCount}/${Math.max(1, sortedMembers.length)} Boards abgegeben</div>
+            <strong style="font-size:1.02rem;display:block">Spieler (${sortedMembers.length})</strong>
+            <div class="muted">${lockedCount}/${Math.max(1, sortedMembers.length)} bereit</div>
           </div>
           <button style="color:var(--gold);font-weight:800;font-size:0.86rem;white-space:nowrap" data-room-tab="top">Rangliste</button>
         </div>
@@ -2441,11 +2469,8 @@ function renderRoomScreen() {
         </div>
       </div>
 
-      <div class="section-header">
-        <span class="section-title">Runden-Optionen</span>
-      </div>
       <div class="quick-grid-3">
-        <button class="btn ${room.boardsRevealed ? 'btn-soft-gold' : 'btn-soft'} btn-sm" data-open-reveal>${ic('eye', 15)} ${room.boardsRevealed ? 'Aufgedeckt' : 'Reveal'}</button>
+        <button class="btn ${room.boardsRevealed ? 'btn-soft-gold' : 'btn-soft'} btn-sm" data-open-reveal>${ic('eye', 15)} ${room.boardsRevealed ? 'Boards' : 'Reveal'}</button>
         <button class="btn btn-soft btn-sm" data-open-new-round>${ic('refresh', 15)} Neu</button>
         <button class="btn btn-soft btn-sm" id="btn-ov-share">${ic('share', 15)} Einladen</button>
       </div>
@@ -2477,14 +2502,10 @@ function renderRoomScreen() {
     const bannerHtml = myCard?.hasBingo ? `
       <div class="bingo-banner">
         <div class="bingo-banner-title">
-          ${isFullHouse ? 'FULL HOUSE! Unglaublich!' : `${myCard.bingoLineCount}× BINGO geschafft!`}
+          ${isFullHouse ? 'FULL HOUSE!' : `${myCard.bingoLineCount}× BINGO!`}
         </div>
         <div class="bingo-banner-sub">
-          ${isFullHouse ? 'Alle Felder abgehakt! Deckt jetzt alle Boards auf oder startet die nächste Runde.' : 'Spiel einfach weiter für Doppel-Bingo oder Full House (+100 Coins pro neue Reihe)!'}
-        </div>
-        <div class="action-pill-row">
-          <button class="btn btn-soft-gold btn-sm" data-open-reveal>${ic('eye', 16)} Reveal</button>
-          <button class="btn btn-primary btn-sm" data-open-new-round>${ic('refresh', 15)} Neue Runde</button>
+          ${isFullHouse ? 'Alle Felder abgeräumt!' : '+100 Coins pro Reihe • Spiel weiter für mehr!'}
         </div>
       </div>
     ` : '';
@@ -2492,7 +2513,7 @@ function renderRoomScreen() {
     const heatBannerHtml = (!state.editMode && oneAwayLines > 0 && !isFullHouse) ? `
       <div class="heat-banner">
         <span style="display:inline-flex;flex-shrink:0">${ic('fire', 18)}</span>
-        <span>${oneAwayLines === 1 ? 'Spannend! Nur noch 1 Feld bis zum nächsten BINGO!' : `Richtig heiß! ${oneAwayLines} Reihen nur noch 1 Feld vom BINGO entfernt!`}</span>
+        <span>${oneAwayLines === 1 ? 'Nur noch 1 Feld bis BINGO!' : `${oneAwayLines} Reihen kurz vor BINGO!`}</span>
       </div>
     ` : '';
 
@@ -2502,25 +2523,21 @@ function renderRoomScreen() {
       return `
         <button class="bingo-cell ${cls}" data-cell-idx="${idx}">
           ${cell.checked && !isEmpty ? `<span class="bingo-cell-check">${ic('check', 12)}</span>` : ''}
-          <div class="bingo-cell-text">${isEmpty ? (isLocked ? '—' : '+ Tippen') : esc(cell.text)}</div>
+          <div class="bingo-cell-text">${isEmpty ? (isLocked ? '—' : '+') : esc(cell.text)}</div>
         </button>
       `;
     }).join('');
 
     const editToolsHtml = (!isLocked && state.editMode) ? `
       <div class="card stack-sm" style="padding:12px">
-        <div class="row-between">
-          <strong style="font-size:0.86rem;display:inline-flex;align-items:center;gap:6px">${ic('grid', 15)} Felder-Größe</strong>
-          <span class="status-pill mint">${totalCells} Felder</span>
-        </div>
         <div class="size-picker-grid">
           ${[2, 3, 4, 5].map((sz) => `
             <button type="button" class="size-pill ${n === sz ? 'active' : ''}" data-resize-grid="${sz}">
-              ${sz}×${sz}<small>${sz * sz} Felder</small>
+              ${sz}×${sz}
             </button>
           `).join('')}
         </div>
-        <button class="btn btn-soft-mint btn-sm btn-block" id="btn-open-autofit">${ic('sparkles', 16)} Alle Felder neu füllen (2×2–5×5)</button>
+        <button class="btn btn-soft-mint btn-sm btn-block" id="btn-open-autofit">${ic('sparkles', 16)} Alle Felder füllen</button>
       </div>
     ` : '';
 
@@ -2530,11 +2547,8 @@ function renderRoomScreen() {
       ${heatBannerHtml}
       <div class="card stack-md" style="${myCard?.hasBingo ? 'border-color:rgba(255,210,48,0.52)' : ''}">
         <div class="row-between">
-          <div>
-            <strong>Dein ${n}×${n} Bingo-Board</strong>
-            <div class="muted">${isLocked ? 'Abgegeben • Tippe zum Abhaken (+100 Coins/Reihe)' : (state.editMode ? 'Bearbeitungsmodus: Tippe ein Feld zum Ändern' : 'Tippe zum Abhaken • +100 Coins pro Reihe')}</div>
-          </div>
-          ${isLocked ? `<span class="status-pill mint">${ic('lock', 12)} Abgegeben</span>` : `<span class="status-pill ${state.editMode ? 'blue' : 'mint'}">${checkedCount}/${totalCells}</span>`}
+          <strong>${n}×${n} Bingo</strong>
+          ${isLocked ? `<span class="status-pill mint">${ic('lock', 12)} Abgegeben</span>` : `<span class="status-pill ${state.editMode ? 'blue' : 'mint'}">${state.editMode ? 'Feld tippen' : `${checkedCount}/${totalCells}`}</span>`}
         </div>
         <div class="bingo-grid grid-${n}" style="grid-template-columns:repeat(${n},1fr)">
           ${gridHtml}
@@ -2543,11 +2557,11 @@ function renderRoomScreen() {
       ${editToolsHtml}
       ${!isLocked ? `
         <button class="btn btn-mint btn-block" id="btn-open-lock-board" ${filledCount === 0 ? 'disabled style="opacity:0.45"' : ''}>
-          ${ic('lock', 16)} Board abgeben (${filledCount}/${totalCells} gefüllt)
+          ${ic('lock', 16)} Abgeben (${filledCount}/${totalCells})
         </button>
       ` : ''}
       <div class="action-pill-row">
-        <button class="btn btn-soft-gold btn-sm" data-open-reveal>${ic('eye', 16)} ${room.boardsRevealed ? 'Boards ansehen' : 'Reveal'}</button>
+        <button class="btn btn-soft-gold btn-sm" data-open-reveal>${ic('eye', 16)} ${room.boardsRevealed ? 'Boards' : 'Reveal'}</button>
         <button class="btn btn-soft-blue btn-sm" data-open-new-round>${ic('refresh', 15)} Neue Runde</button>
       </div>
     `;
@@ -2770,18 +2784,44 @@ function renderRoomScreen() {
 }
 
 function scheduleRender() {
-  if (state.renderRaf) return;
-  state.renderRaf = requestAnimationFrame(() => {
-    state.renderRaf = null;
-    render();
-  });
+  // Never interrupt active touch scrolling — flush right after scroll settles
+  if (state.isScrolling) {
+    state.pendingScrollRender = true;
+    return;
+  }
+  // Never wipe out text while the user is typing inside an input on screen (e.g. Auth form)
+  const activeTag = document.activeElement?.tagName;
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+    const inApp = document.getElementById('app')?.contains(document.activeElement);
+    if (inApp) {
+      state.pendingScrollRender = true;
+      return;
+    }
+  }
+  // Coalesce burst Firestore snapshots (40ms batch window) to prevent multi-wipe stutter
+  if (state.renderTimer) return;
+  state.renderTimer = setTimeout(() => {
+    state.renderTimer = null;
+    if (state.renderRaf) return;
+    state.renderRaf = requestAnimationFrame(() => {
+      state.renderRaf = null;
+      render();
+    });
+  }, 40);
 }
 
 function render() {
   const root = document.getElementById('app');
-  if (!root) return;
+  if (!root || !state.authReady) return;
 
-  if (!state.authReady) return;
+  if (state.renderTimer) {
+    clearTimeout(state.renderTimer);
+    state.renderTimer = null;
+  }
+  if (state.renderRaf) {
+    cancelAnimationFrame(state.renderRaf);
+    state.renderRaf = null;
+  }
 
   const viewKey = !state.user
     ? `auth:${state.emailAuthMode}`
@@ -2792,219 +2832,172 @@ function render() {
   const scrollY = preserveScroll ? window.scrollY : 0;
 
   const offlineHtml = !state.isOnline
-    ? `<div class="offline-banner" role="status">Keine Internetverbindung – Änderungen werden synchronisiert, sobald du wieder online bist.</div>`
+    ? `<div class="offline-banner" role="status">Offline – synchronisiert automatisch sobald wieder Netz da ist.</div>`
     : '';
 
-  if (!state.user) {
-    root.innerHTML = offlineHtml + renderAuthScreen();
-  } else if (state.screen === 'room') {
-    root.innerHTML = offlineHtml + renderRoomScreen();
-  } else {
-    root.innerHTML = offlineHtml + renderLobbyScreen();
-  }
+  const nextHtml = !state.user
+    ? offlineHtml + renderAuthScreen()
+    : state.screen === 'room'
+      ? offlineHtml + renderRoomScreen()
+      : offlineHtml + renderLobbyScreen();
 
+  // Skip DOM touch completely when rendered output is unchanged!
+  if (nextHtml === state.lastRenderedHtml && preserveScroll) return;
+
+  root.innerHTML = nextHtml;
+  state.lastRenderedHtml = nextHtml;
   state.lastViewKey = viewKey;
-  bindScreenEvents();
-  if (preserveScroll && scrollY > 0) {
+
+  if (!preserveScroll && window.scrollY > 0) {
+    window.scrollTo(0, 0);
+  } else if (preserveScroll && scrollY > 0 && Math.abs(window.scrollY - scrollY) > 2) {
     window.scrollTo(0, scrollY);
   }
 }
 
-function bindScreenEvents() {
-  document.getElementById('dismiss-install')?.addEventListener('click', () => {
-    state.installBannerDismissed = true;
-    localStorage.setItem('pb_install_dismissed', '1');
-    render();
-  });
+// Single-bound Event Delegation on #app (bound ONCE at boot -> zero listener churn!)
+function initAppDelegation() {
+  const root = document.getElementById('app');
+  if (!root || root.dataset.delegated === '1') return;
+  root.dataset.delegated = '1';
 
-  document.getElementById('btn-trigger-pwa-install')?.addEventListener('click', async () => {
-    const promptEvent = state.deferredInstallPrompt;
-    if (!promptEvent) return;
-    promptEvent.prompt();
-    const { outcome } = await promptEvent.userChoice.catch(() => ({ outcome: 'dismissed' }));
-    if (outcome === 'accepted') {
-      showToast('PartyBingo & Bet wird auf deinem Homescreen installiert!', 'mint');
+  root.addEventListener('submit', (e) => {
+    if (e.target && e.target.id === 'email-auth-form') {
+      e.preventDefault();
+      const email = document.getElementById('auth-email')?.value || '';
+      const password = document.getElementById('auth-password')?.value || '';
+      const name = document.getElementById('auth-name')?.value || '';
+      handleEmailAuth(email, password, name, state.emailAuthMode === 'register');
     }
-    state.deferredInstallPrompt = null;
-    render();
   });
 
-  document.getElementById('btn-google-signin')?.addEventListener('click', handleGoogleSignIn);
+  root.addEventListener('click', async (e) => {
+    const target = e.target?.closest?.('button, [data-open-room], #btn-title-settings');
+    if (!target || !root.contains(target)) return;
 
-  document.getElementById('btn-mode-login')?.addEventListener('click', () => {
-    state.emailAuthMode = 'login';
-    render();
-  });
-  document.getElementById('btn-mode-register')?.addEventListener('click', () => {
-    state.emailAuthMode = 'register';
-    render();
-  });
-  document.getElementById('email-auth-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const email = document.getElementById('auth-email')?.value || '';
-    const password = document.getElementById('auth-password')?.value || '';
-    const name = document.getElementById('auth-name')?.value || '';
-    handleEmailAuth(email, password, name, state.emailAuthMode === 'register');
-  });
+    const id = target.id;
+    const ds = target.dataset || {};
 
-  // Lobby events
-  document.querySelectorAll('[data-lobby-tab]').forEach((b) => {
-    b.addEventListener('click', () => {
-      state.lobbyTab = b.dataset.lobbyTab;
+    if (id === 'dismiss-install') {
+      state.installBannerDismissed = true;
+      localStorage.setItem('pb_install_dismissed', '1');
       render();
-    });
-  });
-  document.getElementById('btn-open-profile')?.addEventListener('click', () => openModal({ type: 'profileSettings' }));
-  document.getElementById('btn-new-group')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize }));
-  document.getElementById('btn-new-group-empty')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize }));
-  document.getElementById('btn-hero-bingo')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'bingo', gridSize: state.defaultGridSize }));
-  document.getElementById('btn-games-bingo')?.addEventListener('click', () => openModal({ type: 'createGroup', mode: 'bingo', gridSize: state.defaultGridSize }));
-  document.getElementById('btn-hero-bets')?.addEventListener('click', () => {
-    if (state.rooms.length > 0) {
-      openRoom(state.rooms[0].id, 'bets');
-      setTimeout(() => openModal({ type: 'createBet' }), 150);
-    } else {
-      openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize });
+      return;
     }
-  });
-  document.getElementById('btn-games-bets')?.addEventListener('click', () => {
-    if (state.rooms.length > 0) {
-      openRoom(state.rooms[0].id, 'bets');
-      setTimeout(() => openModal({ type: 'createBet' }), 150);
-    } else {
-      openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize });
+    if (id === 'btn-trigger-pwa-install') {
+      const promptEvent = state.deferredInstallPrompt;
+      if (!promptEvent) return;
+      promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice.catch(() => ({ outcome: 'dismissed' }));
+      if (outcome === 'accepted') showToast('Wird auf dem Homescreen installiert!', 'mint');
+      state.deferredInstallPrompt = null;
+      render();
+      return;
     }
-  });
-  document.getElementById('btn-open-join-modal')?.addEventListener('click', () => openModal({ type: 'joinCode' }));
+    if (id === 'btn-google-signin') { handleGoogleSignIn(); return; }
+    if (id === 'btn-mode-login') { state.emailAuthMode = 'login'; render(); return; }
+    if (id === 'btn-mode-register') { state.emailAuthMode = 'register'; render(); return; }
 
-  document.querySelectorAll('[data-remove-saved-bingo]').forEach((b) => {
-    b.addEventListener('click', () => removeUserBingoIdea(b.dataset.removeSavedBingo));
-  });
-  document.querySelectorAll('[data-remove-saved-bet]').forEach((b) => {
-    b.addEventListener('click', () => removeUserBetQuestion(b.dataset.removeSavedBet));
-  });
+    // Lobby actions
+    if (ds.lobbyTab) { state.lobbyTab = ds.lobbyTab; render(); return; }
+    if (id === 'btn-open-profile') { openModal({ type: 'profileSettings' }); return; }
+    if (id === 'btn-new-group' || id === 'btn-new-group-empty') {
+      openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize });
+      return;
+    }
+    if (id === 'btn-hero-bingo' || id === 'btn-games-bingo') {
+      openModal({ type: 'createGroup', mode: 'bingo', gridSize: state.defaultGridSize });
+      return;
+    }
+    if (id === 'btn-hero-bets' || id === 'btn-games-bets') {
+      if (state.rooms.length > 0) {
+        openRoom(state.rooms[0].id, 'bets');
+        setTimeout(() => openModal({ type: 'createBet' }), 150);
+      } else {
+        openModal({ type: 'createGroup', mode: 'group', gridSize: state.defaultGridSize });
+      }
+      return;
+    }
+    if (id === 'btn-open-join-modal') { openModal({ type: 'joinCode' }); return; }
 
-  document.querySelectorAll('[data-open-room]').forEach((b) => {
-    b.addEventListener('click', () => openRoom(b.dataset.openRoom, b.dataset.openTab || 'overview'));
-  });
-  document.querySelectorAll('[data-share-room]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const r = state.rooms.find((x) => x.id === b.dataset.shareRoom);
+    if (ds.removeSavedBingo) { removeUserBingoIdea(ds.removeSavedBingo); return; }
+    if (ds.removeSavedBet) { removeUserBetQuestion(ds.removeSavedBet); return; }
+    if (ds.shareRoom) {
+      const r = state.rooms.find((x) => x.id === ds.shareRoom);
       if (r) shareGroupInvite(r);
-    });
-  });
-  document.querySelectorAll('[data-rename-room]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const r = state.rooms.find((x) => x.id === b.dataset.renameRoom);
+      return;
+    }
+    if (ds.renameRoom) {
+      const r = state.rooms.find((x) => x.id === ds.renameRoom);
       if (!r) return;
       const next = prompt('Neuer Gruppenname:', r.name);
       if (next && next.trim()) await renameRoom(r.id, next);
-    });
-  });
-  document.querySelectorAll('[data-delete-room]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const r = state.rooms.find((x) => x.id === b.dataset.deleteRoom);
+      return;
+    }
+    if (ds.deleteRoom) {
+      const r = state.rooms.find((x) => x.id === ds.deleteRoom);
       if (!r) return;
       if (confirm(`Gruppe "${r.name}" wirklich löschen/verlassen?`)) {
         await deleteOrLeaveRoom(r);
       }
-    });
-  });
+      return;
+    }
+    if (ds.openRoom) {
+      openRoom(ds.openRoom, ds.openTab || 'overview');
+      return;
+    }
 
-  // Room events
-  document.getElementById('btn-back-lobby')?.addEventListener('click', leaveToLobby);
-  document.getElementById('btn-copy-code')?.addEventListener('click', () => {
-    if (!state.activeRoom) return;
-    navigator.clipboard?.writeText(state.activeRoom.code).catch(() => {});
-    showToast(`Code #${state.activeRoom.code} kopiert!`, 'mint');
-  });
-  document.getElementById('btn-ov-copy-code')?.addEventListener('click', () => {
-    if (!state.activeRoom) return;
-    navigator.clipboard?.writeText(state.activeRoom.code).catch(() => {});
-    showToast(`Code #${state.activeRoom.code} kopiert!`, 'mint');
-  });
-  document.getElementById('btn-ov-share')?.addEventListener('click', () => {
-    if (state.activeRoom) shareGroupInvite(state.activeRoom);
-  });
-  document.getElementById('btn-ov-new-bet')?.addEventListener('click', () => {
-    state.roomTab = 'bets';
-    render();
-    openModal({ type: 'createBet' });
-  });
-  ['btn-open-settings', 'btn-open-settings-gear', 'btn-title-settings'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('click', () => openModal({ type: 'roomSettings' }));
-  });
-
-  document.querySelectorAll('[data-room-tab]').forEach((b) => {
-    b.addEventListener('click', () => {
-      state.roomTab = b.dataset.roomTab;
+    // Room actions
+    if (id === 'btn-back-lobby') { leaveToLobby(); return; }
+    if (id === 'btn-copy-code' || id === 'btn-ov-copy-code') {
+      if (!state.activeRoom) return;
+      navigator.clipboard?.writeText(state.activeRoom.code).catch(() => {});
+      showToast(`Code #${state.activeRoom.code} kopiert!`, 'mint');
+      return;
+    }
+    if (id === 'btn-ov-share') {
+      if (state.activeRoom) shareGroupInvite(state.activeRoom);
+      return;
+    }
+    if (id === 'btn-ov-new-bet') {
+      state.roomTab = 'bets';
       render();
-    });
-  });
+      openModal({ type: 'createBet' });
+      return;
+    }
+    if (id === 'btn-open-settings' || id === 'btn-open-settings-gear' || id === 'btn-title-settings') {
+      openModal({ type: 'roomSettings' });
+      return;
+    }
 
-  document.querySelectorAll('[data-resize-grid]').forEach((b) => {
-    b.addEventListener('click', () => {
-      resizeBingoBoard(Number(b.dataset.resizeGrid));
-    });
-  });
-
-  document.querySelectorAll('[data-inspect-winner]').forEach((b) => {
-    b.addEventListener('click', () => openModal({ type: 'verifyBingo', userId: b.dataset.inspectWinner }));
-  });
-
-  document.querySelectorAll('[data-inspect-board]').forEach((b) => {
-    b.addEventListener('click', () => openModal({ type: 'inspectBoard', userId: b.dataset.inspectBoard }));
-  });
-
-  document.querySelectorAll('[data-open-reveal]').forEach((b) => {
-    b.addEventListener('click', () => {
-      if (state.activeRoom?.boardsRevealed) {
-        openModal({ type: 'groupReveal' });
-      } else {
-        openModal({ type: 'confirmReveal' });
-      }
-    });
-  });
-
-  document.querySelectorAll('[data-open-new-round]').forEach((b) => {
-    b.addEventListener('click', () => openModal({ type: 'newRound', pendingMode: null }));
-  });
-
-  document.querySelectorAll('[data-set-edit-mode]').forEach((b) => {
-    b.addEventListener('click', () => {
+    if (ds.roomTab) { state.roomTab = ds.roomTab; render(); return; }
+    if (ds.resizeGrid) { resizeBingoBoard(Number(ds.resizeGrid)); return; }
+    if (ds.inspectWinner) { openModal({ type: 'verifyBingo', userId: ds.inspectWinner }); return; }
+    if (ds.inspectBoard) { openModal({ type: 'inspectBoard', userId: ds.inspectBoard }); return; }
+    if ('openReveal' in ds) {
+      openModal({ type: state.activeRoom?.boardsRevealed ? 'groupReveal' : 'confirmReveal' });
+      return;
+    }
+    if ('openNewRound' in ds) { openModal({ type: 'newRound', pendingMode: null }); return; }
+    if ('setEditMode' in ds) {
       buzz(8);
-      state.editMode = b.dataset.setEditMode === '1';
+      state.editMode = ds.setEditMode === '1';
       render();
-    });
-  });
-
-  document.querySelectorAll('[data-bet-filter]').forEach((b) => {
-    b.addEventListener('click', () => {
+      return;
+    }
+    if (ds.betFilter) {
       buzz(8);
-      state.betFilter = b.dataset.betFilter || 'all';
+      state.betFilter = ds.betFilter || 'all';
       render();
-    });
-  });
+      return;
+    }
+    if (id === 'btn-toggle-edit') { state.editMode = !state.editMode; render(); return; }
+    if (id === 'btn-exit-edit-back') { state.editMode = false; render(); return; }
+    if (id === 'btn-open-lock-board') { openModal({ type: 'confirmLockBoard' }); return; }
+    if (id === 'btn-open-autofit') { openModal({ type: 'bulkAutoFit' }); return; }
 
-  document.getElementById('btn-toggle-edit')?.addEventListener('click', () => {
-    state.editMode = !state.editMode;
-    render();
-  });
-
-  document.getElementById('btn-exit-edit-back')?.addEventListener('click', () => {
-    state.editMode = false;
-    render();
-  });
-
-  document.getElementById('btn-open-lock-board')?.addEventListener('click', () => {
-    openModal({ type: 'confirmLockBoard' });
-  });
-
-  document.getElementById('btn-open-autofit')?.addEventListener('click', () => openModal({ type: 'bulkAutoFit' }));
-
-  document.querySelectorAll('[data-cell-idx]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.cellIdx);
+    if ('cellIdx' in ds) {
+      const idx = Number(ds.cellIdx);
       const myCard = state.bingoCards.find((c) => c.userId === state.user?.uid);
       const cell = myCard?.cells?.[idx];
       if (!cell) return;
@@ -3014,32 +3007,43 @@ function bindScreenEvents() {
       } else if ((cell.text || '').trim()) {
         toggleBingoCell(idx);
       }
-    });
-  });
+      return;
+    }
 
-  document.getElementById('btn-open-create-bet')?.addEventListener('click', () => openModal({ type: 'createBet' }));
-  document.getElementById('btn-quick-refill')?.addEventListener('click', refillMyCoins);
-
-  document.querySelectorAll('[data-bet-id]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    if (id === 'btn-open-create-bet') { openModal({ type: 'createBet' }); return; }
+    if (id === 'btn-quick-refill') { refillMyCoins(); return; }
+    if (ds.betId) {
       openModal({
         type: 'placeWager',
-        betId: btn.dataset.betId,
-        optionId: btn.dataset.optId,
-        optionLabel: btn.dataset.optLabel
+        betId: ds.betId,
+        optionId: ds.optId,
+        optionLabel: ds.optLabel
       });
-    });
-  });
-
-  document.querySelectorAll('[data-open-resolve]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const bet = state.bets.find((b) => b.id === btn.dataset.openResolve);
+      return;
+    }
+    if (ds.openResolve) {
+      const bet = state.bets.find((b) => b.id === ds.openResolve);
       if (bet) openModal({ type: 'resolveBet', bet });
-    });
+    }
   });
 }
 
 // ---------- Boot ----------
+initAppDelegation();
+
+// Passive scroll guard: defer background Firestore DOM updates while user is touch-scrolling
+window.addEventListener('scroll', () => {
+  state.isScrolling = true;
+  if (state.scrollSettleTimer) clearTimeout(state.scrollSettleTimer);
+  state.scrollSettleTimer = setTimeout(() => {
+    state.isScrolling = false;
+    if (state.pendingScrollRender) {
+      state.pendingScrollRender = false;
+      scheduleRender();
+    }
+  }, 160);
+}, { passive: true });
+
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   state.deferredInstallPrompt = e;
