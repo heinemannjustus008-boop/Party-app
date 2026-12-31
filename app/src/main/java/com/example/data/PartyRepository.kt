@@ -477,12 +477,52 @@ class PartyRepository(context: Context) {
             val cardsSnap = roomRef.collection("bingo_cards").get().await()
             val membersSnap = roomRef.collection("members").get().await()
 
+            // Archive completed round winner(s) into room.roundHistory before resetting
+            val existingCards = cardsSnap.documents.mapNotNull { it.toObject(BingoCard::class.java) }
+            val rankedCards = existingCards.sortedWith(
+                compareByDescending<BingoCard> { it.bingoLineCount }
+                    .thenByDescending { c -> c.cells.count { it.checked } }
+            )
+            val topCard = rankedCards.firstOrNull()
+            val topBingos = topCard?.bingoLineCount ?: 0
+            val winnerUids = if (topBingos > 0) {
+                rankedCards.filter { it.bingoLineCount == topBingos }.map { it.userId.ifBlank { it.id } }.toSet()
+            } else emptySet()
+
+            val updatedHistory = room.roundHistory.toMutableList()
+            if (topCard != null && (topBingos > 0 || topCard.cells.any { it.checked })) {
+                val winnerNames = if (winnerUids.size > 1) {
+                    rankedCards.filter { it.userId.ifBlank { it.id } in winnerUids }
+                        .joinToString(" & ") { it.userName.ifBlank { "Spieler" } }
+                } else {
+                    topCard.userName.ifBlank { "Spieler" }
+                }
+                val topStandings = rankedCards.take(3).map { c ->
+                    val name = c.userName.ifBlank { "Spieler" }
+                    if (c.bingoLineCount > 0) "$name (${c.bingoLineCount}× Bingo)"
+                    else "$name (${c.cells.count { it.checked }} Felder)"
+                }
+                updatedHistory.add(
+                    0,
+                    RoundHistoryEntry(
+                        roundNumber = room.roundNumber.coerceAtLeast(1),
+                        winnerUid = topCard.userId.ifBlank { topCard.id },
+                        winnerName = winnerNames,
+                        winnerBingos = topBingos,
+                        endedAt = System.currentTimeMillis(),
+                        standings = topStandings
+                    )
+                )
+            }
+            val trimmedHistory = updatedHistory.take(25)
+
             val batch = db.batch()
             batch.update(
                 roomRef,
                 mapOf(
                     "roundNumber" to nextRound,
-                    "boardsRevealed" to false
+                    "boardsRevealed" to false,
+                    "roundHistory" to trimmedHistory
                 )
             )
 
@@ -534,16 +574,32 @@ class PartyRepository(context: Context) {
             }
 
             for (memberDoc in membersSnap.documents) {
+                val mUid = memberDoc.getString("uid")?.ifBlank { memberDoc.id } ?: memberDoc.id
+                val prevRoundWins = memberDoc.getLong("roundWins")?.toInt() ?: 0
+                val nextRoundWins = if (mUid in winnerUids) prevRoundWins + 1 else prevRoundWins
+                val prevTotalBingos = memberDoc.getLong("totalBingos")?.toInt() ?: 0
+                val curBingos = memberDoc.getLong("bingos")?.toInt() ?: 0
+                val ensuredTotalBingos = maxOf(prevTotalBingos, curBingos)
+
                 if (mode == NewRoundMode.FULL_RESET_COINS) {
                     batch.update(
                         memberDoc.reference,
                         mapOf(
                             "bingos" to 0,
+                            "roundWins" to nextRoundWins,
+                            "totalBingos" to ensuredTotalBingos,
                             "coins" to room.startingCoins.coerceIn(100, 100_000)
                         )
                     )
                 } else {
-                    batch.update(memberDoc.reference, "bingos", 0)
+                    batch.update(
+                        memberDoc.reference,
+                        mapOf(
+                            "bingos" to 0,
+                            "roundWins" to nextRoundWins,
+                            "totalBingos" to ensuredTotalBingos
+                        )
+                    )
                 }
             }
 
@@ -844,12 +900,18 @@ class PartyRepository(context: Context) {
 
                 if (memberSnap.exists() && cardId == userId) {
                     val currentCoins = memberSnap.getLong("coins")?.toInt() ?: 0
+                    val currentTotalBingos = memberSnap.getLong("totalBingos")?.toInt() ?: oldLineCount
                     val coinDelta = lineDiff * 100
                     awardedCoins = coinDelta
                     val updatedCoins = (currentCoins + coinDelta).coerceAtLeast(0)
+                    val updatedTotalBingos = (currentTotalBingos + lineDiff).coerceAtLeast(lineCount)
                     transaction.update(
                         memberRef,
-                        mapOf("bingos" to lineCount, "coins" to updatedCoins)
+                        mapOf(
+                            "bingos" to lineCount,
+                            "totalBingos" to updatedTotalBingos,
+                            "coins" to updatedCoins
+                        )
                     )
                 }
             }.await()

@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import com.example.data.AiRepository
 import com.example.data.AuthRepository
 import com.example.data.PartyRepository
+import com.example.notifications.PartyNotificationManager
 import com.example.ui.MainAppContent
 import com.example.ui.theme.MyApplicationTheme
 
@@ -24,6 +25,7 @@ class MainActivity : ComponentActivity() {
     private val partyRepository by lazy { PartyRepository(this) }
     private val aiRepository = AiRepository()
     private var pendingInviteCode by mutableStateOf<String?>(null)
+    private var pendingOpenRoom by mutableStateOf<Pair<String, Int>?>(null)
 
     private fun extractJoinCode(intent: Intent?): String? {
         val uri = intent?.data ?: return null
@@ -37,12 +39,21 @@ class MainActivity : ComponentActivity() {
             ?.takeIf { it.length in 4..12 }
     }
 
+    private fun extractNotificationTarget(intent: Intent?): Pair<String, Int>? {
+        val roomId = intent?.getStringExtra(PartyNotificationManager.EXTRA_ROOM_ID)
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val tab = intent.getIntExtra(PartyNotificationManager.EXTRA_ROOM_TAB, 0).coerceIn(0, 2)
+        return roomId to tab
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Configure App Check with intent before UI or Firebase operations
+        // STEP 1: Configure App Check & Notification Channel before UI or Firebase operations
         configureAppCheck(this, intent)
+        PartyNotificationManager.ensureChannel(this)
         extractJoinCode(intent)?.let { pendingInviteCode = it }
+        extractNotificationTarget(intent)?.let { pendingOpenRoom = it }
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -58,7 +69,9 @@ class MainActivity : ComponentActivity() {
                         partyRepository = partyRepository,
                         aiRepository = aiRepository,
                         pendingInviteCode = pendingInviteCode,
-                        onConsumeInviteCode = { pendingInviteCode = null }
+                        onConsumeInviteCode = { pendingInviteCode = null },
+                        pendingNotificationRoom = pendingOpenRoom,
+                        onConsumeNotificationRoom = { pendingOpenRoom = null }
                     )
                 }
             }
@@ -69,5 +82,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         extractJoinCode(intent)?.let { pendingInviteCode = it }
+        extractNotificationTarget(intent)?.let { pendingOpenRoom = it }
     }
 }

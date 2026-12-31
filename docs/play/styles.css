@@ -228,6 +228,33 @@ button {
   color: var(--mint);
   border: 1px solid rgba(48, 209, 88, 0.55);
 }
+.seg-btn.active-gold {
+  background: var(--gold-bg);
+  color: var(--gold);
+  border: 1px solid rgba(255, 214, 10, 0.55);
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.stat-box {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 8px 6px;
+  text-align: center;
+}
+.stat-val {
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+.stat-lbl {
+  font-size: 0.7rem;
+  color: var(--text-sec);
+  margin-top: 2px;
+}
 
 .form-stack {
   display: flex;
@@ -378,6 +405,11 @@ button {
   display: grid;
   place-items: center;
 }
+.avatar-btn.active {
+  background: var(--gold-bg);
+  border-color: var(--gold);
+  color: var(--gold);
+}
 
 .action-pair {
   display: grid;
@@ -461,7 +493,7 @@ button {
 
 .jump-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 

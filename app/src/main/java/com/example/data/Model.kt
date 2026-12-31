@@ -14,7 +14,9 @@ data class Member(
     val name: String = "",
     val coins: Int = 1000,
     val wins: Int = 0,
-    val bingos: Int = 0
+    val bingos: Int = 0,
+    val totalBingos: Int = 0,
+    val roundWins: Int = 0
 )
 
 @Keep
@@ -37,6 +39,17 @@ data class PartyReaction(
 
 @Keep
 @IgnoreExtraProperties
+data class RoundHistoryEntry(
+    val roundNumber: Int = 1,
+    val winnerUid: String = "",
+    val winnerName: String = "",
+    val winnerBingos: Int = 0,
+    val endedAt: Long = 0L,
+    val standings: List<String> = emptyList()
+)
+
+@Keep
+@IgnoreExtraProperties
 data class Room(
     @DocumentId val id: String = "",
     val name: String = "",
@@ -50,6 +63,7 @@ data class Room(
     val roundNumber: Int = 1,
     val boardsRevealed: Boolean = false,
     val latestReaction: PartyReaction? = null,
+    val roundHistory: List<RoundHistoryEntry> = emptyList(),
     @ServerTimestamp val createdAt: Date? = null
 )
 

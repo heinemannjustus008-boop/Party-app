@@ -1,13 +1,14 @@
-const CACHE_NAME = 'partybingo-pwa-v13';
+const CACHE_NAME = 'partybingo-pwa-v16';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=13',
-  './app.js?v=13',
-  './manifest.json?v=13',
-  './icon-180.png?v=13',
-  './icon-512.png?v=13',
-  './hero.jpg?v=13'
+  './styles.css?v=16',
+  './app.js?v=16',
+  './manifest.json?v=16',
+  './icon-180.png?v=16',
+  './icon-192.png?v=16',
+  './icon-512.png?v=16',
+  './hero.jpg?v=16'
 ];
 
 self.addEventListener('install', (event) => {
@@ -27,17 +28,39 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+
   event.respondWith(
     fetch(event.request, { cache: 'no-store' })
       .then((response) => {
-        if (response && response.status === 200 && event.request.method === 'GET') {
+        if (response && response.status === 200) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') {
+          return caches.match('./index.html');
+        }
+        return new Response('', { status: 504 });
+      })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) return client.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow('./');
+      return undefined;
+    })
   );
 });

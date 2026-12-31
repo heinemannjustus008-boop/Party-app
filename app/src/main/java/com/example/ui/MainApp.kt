@@ -1,9 +1,13 @@
 package com.example.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.data.*
+import com.example.notifications.PartyNotificationManager
 import com.example.ui.theme.NeonMint
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.TextSecondary
@@ -36,7 +41,9 @@ fun MainAppContent(
     partyRepository: PartyRepository,
     aiRepository: AiRepository,
     pendingInviteCode: String? = null,
-    onConsumeInviteCode: () -> Unit = {}
+    onConsumeInviteCode: () -> Unit = {},
+    pendingNotificationRoom: Pair<String, Int>? = null,
+    onConsumeNotificationRoom: () -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val prefs = remember { activity.getSharedPreferences("party_bingo_prefs", Context.MODE_PRIVATE) }
@@ -78,6 +85,181 @@ fun MainAppContent(
     var defaultGridSize by remember(user?.uid) {
         val saved = user?.uid?.let { prefs.getInt("default_grid_$it", 3) } ?: 3
         mutableIntStateOf(saved.coerceIn(2, 5))
+    }
+
+    // Real Android Notification Permission & Preference State
+    var hasNotifPermission by remember { mutableStateOf(PartyNotificationManager.hasSystemPermission(activity)) }
+    var notificationsEnabled by remember { mutableStateOf(PartyNotificationManager.isEnabledByUser(activity)) }
+    var sendTestAfterPermission by remember { mutableStateOf(false) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted
+        if (granted) {
+            notificationsEnabled = true
+            PartyNotificationManager.setEnabledByUser(activity, true)
+            if (sendTestAfterPermission) {
+                sendTestAfterPermission = false
+                PartyNotificationManager.notifyEvent(
+                    context = activity,
+                    title = "🎉 Benachrichtigungen aktiv!",
+                    body = "Du erhältst ab jetzt echte PartyBingo-Meldungen für Bingos & Wetten.",
+                    forceEvenIfDisabledPref = true
+                )
+            } else {
+                Toast.makeText(activity, "Benachrichtigungen aktiviert!", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            sendTestAfterPermission = false
+            Toast.makeText(activity, "Benachrichtigungen in den System-Einstellungen erlaubt machen.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // Ask once cleanly on Android 13+ after login
+    LaunchedEffect(user?.uid) {
+        if (user != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val alreadyAsked = prefs.getBoolean("asked_notifs_once", false)
+            hasNotifPermission = PartyNotificationManager.hasSystemPermission(activity)
+            if (!hasNotifPermission && !alreadyAsked) {
+                prefs.edit().putBoolean("asked_notifs_once", true).apply()
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    // Open specific room & tab when tapping a system notification
+    LaunchedEffect(user?.uid, pendingNotificationRoom) {
+        val target = pendingNotificationRoom
+        if (user != null && target != null) {
+            onConsumeNotificationRoom()
+            activeRoomId = target.first
+            roomInitialTab = target.second.coerceIn(0, 2)
+            route = AppRoute.ROOM
+        }
+    }
+
+    // Watch all joined rooms for real system notifications (New Round, Reveal, Live Reactions in other rooms)
+    val roomSnapshotsInit = remember(user?.uid) { mutableStateOf(false) }
+    val trackedRounds = remember(user?.uid) { mutableStateMapOf<String, Int>() }
+    val trackedReveals = remember(user?.uid) { mutableStateMapOf<String, Boolean>() }
+    val trackedReactions = remember(user?.uid) { mutableStateMapOf<String, String>() }
+    LaunchedEffect(userRooms, user?.uid) {
+        val uid = user?.uid ?: return@LaunchedEffect
+        if (!roomSnapshotsInit.value) {
+            if (userRooms.isNotEmpty()) {
+                userRooms.forEach { r ->
+                    trackedRounds[r.id] = r.roundNumber
+                    trackedReveals[r.id] = r.boardsRevealed
+                    trackedReactions[r.id] = r.latestReaction?.nonce ?: ""
+                }
+                roomSnapshotsInit.value = true
+            }
+            return@LaunchedEffect
+        }
+        userRooms.forEach { r ->
+            val oldRound = trackedRounds[r.id]
+            val oldRev = trackedReveals[r.id]
+            val oldRx = trackedReactions[r.id]
+            if (oldRound != null && r.roundNumber > oldRound) {
+                PartyNotificationManager.notifyEvent(
+                    context = activity,
+                    title = "🔄 Runde ${r.roundNumber} in ${r.name.ifBlank { "Party-Gruppe" }}",
+                    body = "Eine neue Bingo-Runde hat gestartet!",
+                    roomId = r.id,
+                    roomTab = 0
+                )
+            }
+            if (oldRev == false && r.boardsRevealed) {
+                PartyNotificationManager.notifyEvent(
+                    context = activity,
+                    title = "👀 Boards aufgedeckt!",
+                    body = "Alle Bingo-Boards in ${r.name.ifBlank { "Party-Gruppe" }} sind jetzt sichtbar.",
+                    roomId = r.id,
+                    roomTab = 2
+                )
+            }
+            val rx = r.latestReaction
+            if (rx != null && rx.nonce.isNotBlank() && oldRx != null && rx.nonce != oldRx && rx.senderUid != uid) {
+                val ageMs = System.currentTimeMillis() - rx.sentAt
+                val viewingThisRoom = route == AppRoute.ROOM && activeRoomId == r.id
+                if (!viewingThisRoom && (rx.sentAt == 0L || ageMs < 25_000L)) {
+                    PartyNotificationManager.notifyEvent(
+                        context = activity,
+                        title = "${rx.emoji} ${rx.senderName.ifBlank { "Freund" }} in ${r.name.ifBlank { "Party-Gruppe" }}",
+                        body = "Hat eine Live-Party-Reaktion geschickt!",
+                        roomId = r.id,
+                        roomTab = 0
+                    )
+                }
+            }
+            trackedRounds[r.id] = r.roundNumber
+            trackedReveals[r.id] = r.boardsRevealed
+            trackedReactions[r.id] = rx?.nonce ?: ""
+        }
+    }
+
+    // Watch active room Bingo Cards & Bets for real system notifications (BINGO!, New Bet, Resolved Bet)
+    val notifCardLines = remember(activeRoomId) { mutableStateMapOf<String, Int>() }
+    val notifCardInit = remember(activeRoomId) { mutableStateOf(false) }
+    LaunchedEffect(bingoCards, activeRoomId, user?.uid) {
+        val uid = user?.uid ?: return@LaunchedEffect
+        val roomVal = currentRoom ?: return@LaunchedEffect
+        if (!notifCardInit.value) {
+            if (bingoCards.isNotEmpty()) {
+                bingoCards.forEach { c -> notifCardLines[c.userId.ifBlank { c.id }] = c.bingoLineCount }
+                notifCardInit.value = true
+            }
+            return@LaunchedEffect
+        }
+        bingoCards.forEach { c ->
+            val cid = c.userId.ifBlank { c.id }
+            val old = notifCardLines[cid] ?: 0
+            if (c.bingoLineCount > old && cid != uid) {
+                PartyNotificationManager.notifyEvent(
+                    context = activity,
+                    title = "🏆 BINGO in ${roomVal.name.ifBlank { "Party-Gruppe" }}!",
+                    body = "${c.userName.ifBlank { "Ein Spieler" }} hat ${c.bingoLineCount}× BINGO geschafft!",
+                    roomId = roomVal.id,
+                    roomTab = 2
+                )
+            }
+            notifCardLines[cid] = c.bingoLineCount
+        }
+    }
+
+    val notifBetStatus = remember(activeRoomId) { mutableStateMapOf<String, String>() }
+    val notifBetInit = remember(activeRoomId) { mutableStateOf(false) }
+    LaunchedEffect(bets, activeRoomId, user?.uid) {
+        val uid = user?.uid ?: return@LaunchedEffect
+        val roomVal = currentRoom ?: return@LaunchedEffect
+        if (!notifBetInit.value) {
+            bets.forEach { b -> notifBetStatus[b.id] = b.status }
+            notifBetInit.value = true
+            return@LaunchedEffect
+        }
+        bets.forEach { b ->
+            val oldStatus = notifBetStatus[b.id]
+            if (oldStatus == null && b.createdBy != uid && b.status == "open") {
+                PartyNotificationManager.notifyEvent(
+                    context = activity,
+                    title = "📈 Neue Wette in ${roomVal.name.ifBlank { "Party-Gruppe" }}",
+                    body = "${b.createdByName.ifBlank { "Freund" }}: ${b.question}",
+                    roomId = roomVal.id,
+                    roomTab = 1
+                )
+            } else if (oldStatus == "open" && b.status == "resolved") {
+                val winnerTxt = b.outcomeLabel?.takeIf { it.isNotBlank() } ?: b.outcome.orEmpty()
+                PartyNotificationManager.notifyEvent(
+                    context = activity,
+                    title = "💰 Wette entschieden!",
+                    body = "\"${b.question}\" → $winnerTxt",
+                    roomId = roomVal.id,
+                    roomTab = 1
+                )
+            }
+            notifBetStatus[b.id] = b.status
+        }
     }
 
     // Observe all groups & account-saved ideas for the signed-in user
@@ -259,6 +441,40 @@ fun MainAppContent(
                     userRooms = userRooms,
                     savedIdeas = userSavedIdeas,
                     defaultGridSize = defaultGridSize,
+                    notificationsEnabled = notificationsEnabled && hasNotifPermission,
+                    hasNotificationPermission = hasNotifPermission,
+                    onToggleNotifications = { enable ->
+                        if (enable) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PartyNotificationManager.hasSystemPermission(activity)) {
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                hasNotifPermission = PartyNotificationManager.hasSystemPermission(activity)
+                                notificationsEnabled = true
+                                PartyNotificationManager.setEnabledByUser(activity, true)
+                                Toast.makeText(activity, "Benachrichtigungen aktiviert!", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            notificationsEnabled = false
+                            PartyNotificationManager.setEnabledByUser(activity, false)
+                            Toast.makeText(activity, "Benachrichtigungen stummgeschaltet.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onTestNotification = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PartyNotificationManager.hasSystemPermission(activity)) {
+                            sendTestAfterPermission = true
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            val ok = PartyNotificationManager.notifyEvent(
+                                context = activity,
+                                title = "🎉 PartyBingo Test-Meldung",
+                                body = "Echte System-Benachrichtigungen funktionieren einwandfrei!",
+                                forceEvenIfDisabledPref = true
+                            )
+                            if (!ok) {
+                                Toast.makeText(activity, "Bitte Benachrichtigungen in den Android-Einstellungen erlauben.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
                     onUpdateDefaultGridSize = { sz ->
                         val safe = sz.coerceIn(2, 5)
                         defaultGridSize = safe

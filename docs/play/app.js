@@ -75,7 +75,10 @@ const state = {
 
   // 2-Layer Navigation
   screen: 'home', // 'home' | 'room'
+  homeTab: 'groups', // 'groups' | 'join' | 'profile'
+  homeCreateCoins: 1000,
   roomTab: 'bingo', // 'bingo' | 'bets' | 'crew'
+  crewSubTab: 'ranking', // 'ranking' | 'history'
   reactionTrayOpen: false,
 
   // Home data
@@ -98,9 +101,20 @@ const state = {
   // Live event trackers
   bingoTrackerRoomId: null,
   lastKnownBingos: {},
+  knownBetStatus: {},
+  knownBetInit: false,
+  knownRoomMeta: {},
+  knownRoomMetaInit: false,
   prevRevealed: false,
   prevRound: 1,
   lastReactionNonce: '',
+
+  // PWA Install & Real Web Notifications
+  deferredInstallPrompt: null,
+  isInstalledPwa: false,
+  installBannerDismissed: localStorage.getItem('pb_hide_install') === '1',
+  notificationsEnabled: localStorage.getItem('pb_notifs_enabled') !== '0',
+  notifPerm: typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
 
   // Unsubscribers
   roomUnsubs: [],
@@ -147,6 +161,9 @@ function ic(name, size = 18) {
     case 'check': return `<svg ${s}><path d="M20 6L9 17l-5-5"/></svg>`;
     case 'gavel': return `<svg ${s}><path d="M14 4l6 6M9 9l6 6M4 20l7-7M11 7l3-3M17 13l3-3"/></svg>`;
     case 'userplus': return `<svg ${s}><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>`;
+    case 'user': return `<svg ${s}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+    case 'bell': return `<svg ${s}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
+    case 'download': return `<svg ${s}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
     case 'out': return `<svg ${s}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>`;
     default: return '';
   }
@@ -226,6 +243,139 @@ function buzz(pattern = 12) {
       navigator.vibrate(pattern);
     }
   } catch (_) {}
+}
+
+// ---------- PWA Installability & Real Browser/System Notifications ----------
+function isStandalonePwa() {
+  try {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  } catch (_) {
+    return false;
+  }
+}
+function isIosDevice() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+}
+state.isInstalledPwa = isStandalonePwa();
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  state.deferredInstallPrompt = e;
+  scheduleRender(true);
+});
+
+window.addEventListener('appinstalled', () => {
+  state.deferredInstallPrompt = null;
+  state.isInstalledPwa = true;
+  showToast('PartyBingo wurde als App installiert!', 'ok');
+  scheduleRender(true);
+});
+
+function openInstallGuideModal() {
+  const ios = isIosDevice();
+  openModal(`
+    <div class="modal-head">
+      <div class="modal-title">Web-App installieren</div>
+      <button class="icon-btn" data-close-modal>${ic('close', 20)}</button>
+    </div>
+    <div class="form-stack">
+      <div style="font-size:0.9rem;color:var(--text-sec);line-height:1.5">
+        ${ios
+          ? 'Auf dem iPhone / iPad kannst du PartyBingo in 2 Sekunden wie eine echte App auf deinen Home-Bildschirm legen:'
+          : 'Falls kein direktes Install-Fenster erschien, kannst du PartyBingo in 2 Klicks über deinen Browser installieren:'}
+      </div>
+      <div class="oled-card form-stack" style="gap:10px;background:var(--card)">
+        ${ios ? `
+          <div style="font-size:0.88rem"><strong>1.</strong> Tippe unten in Safari auf das <strong>Teilen-Symbol (⬆️)</strong>.</div>
+          <div style="font-size:0.88rem"><strong>2.</strong> Wähle <strong>„Zum Home-Bildschirm“</strong> und tippe auf <strong>Hinzufügen</strong>.</div>
+          <div style="font-size:0.8rem;color:var(--text-sec)">Tipp: Danach funktionieren auch echte Push-Benachrichtigungen auf iOS!</div>
+        ` : `
+          <div style="font-size:0.88rem"><strong>1.</strong> Tippe oben rechts im Browser auf das <strong>Menü (⋮)</strong>.</div>
+          <div style="font-size:0.88rem"><strong>2.</strong> Wähle <strong>„App installieren“</strong> oder <strong>„Zum Startbildschirm hinzufügen“</strong>.</div>
+        `}
+      </div>
+      <button class="btn btn-mint btn-full" data-close-modal>Verstanden</button>
+    </div>
+  `);
+}
+
+async function triggerPwaInstall() {
+  if (state.deferredInstallPrompt) {
+    try {
+      state.deferredInstallPrompt.prompt();
+      const res = await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+      if (res?.outcome === 'accepted') {
+        showToast('Installation gestartet!', 'ok');
+      }
+      scheduleRender(true);
+      return;
+    } catch (_) {
+      state.deferredInstallPrompt = null;
+    }
+  }
+  openInstallGuideModal();
+}
+
+async function sendWebNotification(title, body, tag = 'partybingo-event', force = false) {
+  if (typeof Notification === 'undefined') return false;
+  state.notifPerm = Notification.permission;
+  if (Notification.permission !== 'granted') return false;
+  if (!force && !state.notificationsEnabled) return false;
+
+  const opts = {
+    body,
+    icon: './icon-192.png?v=16',
+    badge: './icon-192.png?v=16',
+    tag,
+    renotify: true,
+    vibrate: [160, 80, 180]
+  };
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, opts);
+        return true;
+      }
+    }
+  } catch (_) {}
+  try {
+    new Notification(title, opts);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function requestWebNotificationPermission(sendTest = false) {
+  if (typeof Notification === 'undefined') {
+    if (isIosDevice() && !isStandalonePwa()) {
+      showToast('Auf iPhone erst über Teilen → „Zum Home-Bildschirm“ installieren.', 'err');
+      openInstallGuideModal();
+    } else {
+      showToast('Dieser Browser unterstützt keine System-Benachrichtigungen.', 'err');
+    }
+    return;
+  }
+  try {
+    const res = await Notification.requestPermission();
+    state.notifPerm = res;
+    if (res === 'granted') {
+      state.notificationsEnabled = true;
+      localStorage.setItem('pb_notifs_enabled', '1');
+      if (sendTest) {
+        await sendWebNotification('🎉 PartyBingo Test-Meldung', 'Echte Benachrichtigungen sind aktiv!', 'pb-test', true);
+      } else {
+        showToast('Benachrichtigungen aktiviert!', 'ok');
+      }
+    } else if (res === 'denied') {
+      showToast('Benachrichtigungen sind im Browser blockiert (Website-Einstellungen).', 'err');
+    }
+    scheduleRender(true);
+  } catch (_) {
+    showToast('Konnte Berechtigung nicht anfragen.', 'err');
+  }
 }
 
 // ---------- GPU-Light Live Party Reaction Burst ----------
@@ -637,8 +787,10 @@ async function toggleBingoCell(cellIndex) {
       });
       if (mSnap.exists()) {
         const curCoins = Number(mSnap.data().coins || 0);
+        const curTotalBingos = Number(mSnap.data().totalBingos ?? oldLines);
         tx.update(memberRef, {
           bingos: analysis.lineCount,
+          totalBingos: Math.max(analysis.lineCount, curTotalBingos + diff),
           coins: Math.max(0, curCoins + diff * 100)
         });
       }
@@ -791,9 +943,46 @@ async function startNewRound(mode) {
 
   const cardsSnap = await getDocs(collection(db, 'rooms', state.activeRoomId, 'bingo_cards'));
   const membersSnap = await getDocs(collection(db, 'rooms', state.activeRoomId, 'members'));
-  const batch = writeBatch(db);
 
-  batch.update(roomRef, { roundNumber: nextRound, boardsRevealed: false });
+  // Archive completed round winner(s) into room.roundHistory before resetting
+  const existingCards = cardsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const rankedCards = [...existingCards].sort((a, b) => {
+    const lineDiff = Number(b.bingoLineCount || 0) - Number(a.bingoLineCount || 0);
+    if (lineDiff !== 0) return lineDiff;
+    const ca = (a.cells || []).filter((x) => x.checked).length;
+    const cb = (b.cells || []).filter((x) => x.checked).length;
+    return cb - ca;
+  });
+  const topCard = rankedCards[0] || null;
+  const topBingos = Number(topCard?.bingoLineCount || 0);
+  const winnerUids = new Set(
+    topBingos > 0
+      ? rankedCards.filter((c) => Number(c.bingoLineCount || 0) === topBingos).map((c) => c.userId || c.id)
+      : []
+  );
+  const prevHistory = Array.isArray(state.activeRoom.roundHistory) ? [...state.activeRoom.roundHistory] : [];
+  if (topCard && (topBingos > 0 || (topCard.cells || []).some((x) => x.checked))) {
+    const winnerNames = winnerUids.size > 1
+      ? rankedCards.filter((c) => winnerUids.has(c.userId || c.id)).map((c) => c.userName || 'Spieler').join(' & ')
+      : (topCard.userName || 'Spieler');
+    const standings = rankedCards.slice(0, 3).map((c) => {
+      const n = c.userName || 'Spieler';
+      const bl = Number(c.bingoLineCount || 0);
+      return bl > 0 ? `${n} (${bl}× Bingo)` : `${n} (${(c.cells || []).filter((x) => x.checked).length} Felder)`;
+    });
+    prevHistory.unshift({
+      roundNumber: Math.max(1, Number(state.activeRoom.roundNumber || 1)),
+      winnerUid: topCard.userId || topCard.id,
+      winnerName: winnerNames,
+      winnerBingos: topBingos,
+      endedAt: Date.now(),
+      standings
+    });
+  }
+  const trimmedHistory = prevHistory.slice(0, 25);
+
+  const batch = writeBatch(db);
+  batch.update(roomRef, { roundNumber: nextRound, boardsRevealed: false, roundHistory: trimmedHistory });
 
   cardsSnap.forEach((cDoc) => {
     const existing = cDoc.data();
@@ -821,10 +1010,14 @@ async function startNewRound(mode) {
   });
 
   membersSnap.forEach((mDoc) => {
+    const md = mDoc.data();
+    const mUid = md.uid || mDoc.id;
+    const nextRoundWins = Number(md.roundWins || 0) + (winnerUids.has(mUid) ? 1 : 0);
+    const ensuredTotalBingos = Math.max(Number(md.totalBingos || 0), Number(md.bingos || 0));
     if (mode === 'FULL_RESET_COINS') {
-      batch.update(mDoc.ref, { bingos: 0, coins: startCoins });
+      batch.update(mDoc.ref, { bingos: 0, roundWins: nextRoundWins, totalBingos: ensuredTotalBingos, coins: startCoins });
     } else {
-      batch.update(mDoc.ref, { bingos: 0 });
+      batch.update(mDoc.ref, { bingos: 0, roundWins: nextRoundWins, totalBingos: ensuredTotalBingos });
     }
   });
 
@@ -1088,6 +1281,8 @@ function openRoom(roomId, initialTab = 'bingo') {
   state.reactionTrayOpen = false;
   state.bingoTrackerRoomId = roomId;
   state.lastKnownBingos = {};
+  state.knownBetStatus = {};
+  state.knownBetInit = false;
   state.prevRevealed = Boolean(state.activeRoom?.boardsRevealed);
   state.prevRound = Number(state.activeRoom?.roundNumber || 1);
   state.lastReactionNonce = state.activeRoom?.latestReaction?.nonce || '';
@@ -1117,6 +1312,13 @@ function openRoom(roomId, initialTab = 'bingo') {
       state.lastReactionNonce = rx.nonce;
       if (!rx.sentAt || ageMs < 20000) {
         triggerReactionBurst(rx);
+        if (document.hidden && (rx.senderUid || rx.senderId) !== state.user?.uid) {
+          sendWebNotification(
+            `${rx.emoji} ${rx.senderName || 'Freund'} in ${r.name || 'Party-Gruppe'}`,
+            'Hat eine Live-Party-Reaktion geschickt!',
+            `rx-${r.id}`
+          );
+        }
       }
     }
 
@@ -1134,6 +1336,7 @@ function openRoom(roomId, initialTab = 'bingo') {
   state.roomUnsubs.push(onSnapshot(collection(db, 'rooms', roomId, 'bingo_cards'), (snap) => {
     const cards = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const isInitial = Object.keys(state.lastKnownBingos).length === 0;
+    const roomName = state.activeRoom?.name || 'Party-Gruppe';
     for (const c of cards) {
       const cid = c.userId || c.id;
       const lines = Number(c.bingoLineCount || 0);
@@ -1141,6 +1344,11 @@ function openRoom(roomId, initialTab = 'bingo') {
       if (!isInitial && lines > prev && cid !== state.user?.uid) {
         launchConfetti();
         showToast(`${c.userName || 'Spieler'} hat BINGO!`, 'gold');
+        sendWebNotification(
+          `🏆 BINGO in ${roomName}!`,
+          `${c.userName || 'Ein Spieler'} hat ${lines}× BINGO geschafft!`,
+          `bingo-${roomId}-${cid}`
+        );
       }
       state.lastKnownBingos[cid] = lines;
     }
@@ -1152,6 +1360,31 @@ function openRoom(roomId, initialTab = 'bingo') {
     const list = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+
+    const roomName = state.activeRoom?.name || 'Party-Gruppe';
+    if (!state.knownBetInit) {
+      list.forEach((b) => { state.knownBetStatus[b.id] = b.status; });
+      state.knownBetInit = true;
+    } else {
+      for (const b of list) {
+        const oldStatus = state.knownBetStatus[b.id];
+        if (!oldStatus && b.createdBy !== state.user?.uid && b.status === 'open') {
+          sendWebNotification(
+            `📈 Neue Wette in ${roomName}`,
+            `${b.createdByName || 'Freund'}: ${b.question || ''}`,
+            `bet-new-${b.id}`
+          );
+        } else if (oldStatus === 'open' && b.status === 'resolved') {
+          sendWebNotification(
+            `💰 Wette entschieden!`,
+            `"${b.question || ''}" → ${b.outcomeLabel || b.outcome || ''}`,
+            `bet-res-${b.id}`
+          );
+        }
+        state.knownBetStatus[b.id] = b.status;
+      }
+    }
+
     state.bets = list;
 
     const currentIds = new Set(list.map((b) => b.id));
@@ -1199,6 +1432,8 @@ onAuthStateChanged(auth, (user) => {
 
   if (state.unsubRooms) { state.unsubRooms(); state.unsubRooms = null; }
   if (state.unsubSavedIdeas) { state.unsubSavedIdeas(); state.unsubSavedIdeas = null; }
+  state.knownRoomMeta = {};
+  state.knownRoomMetaInit = false;
 
   if (!user) {
     closeRoom();
@@ -1210,9 +1445,59 @@ onAuthStateChanged(auth, (user) => {
   state.unsubRooms = onSnapshot(
     query(collection(db, 'rooms'), where('memberUids', 'array-contains', user.uid)),
     (snap) => {
-      state.rooms = snap.docs
+      const rooms = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+
+      if (!state.knownRoomMetaInit) {
+        if (rooms.length > 0) {
+          rooms.forEach((r) => {
+            state.knownRoomMeta[r.id] = {
+              round: Number(r.roundNumber || 1),
+              revealed: Boolean(r.boardsRevealed),
+              rxNonce: r.latestReaction?.nonce || ''
+            };
+          });
+          state.knownRoomMetaInit = true;
+        }
+      } else {
+        for (const r of rooms) {
+          const prev = state.knownRoomMeta[r.id];
+          const curRound = Number(r.roundNumber || 1);
+          const curRev = Boolean(r.boardsRevealed);
+          const rx = r.latestReaction;
+          if (prev) {
+            if (curRound > prev.round) {
+              sendWebNotification(
+                `🔄 Runde ${curRound} in ${r.name || 'Party-Gruppe'}`,
+                'Eine neue Bingo-Runde hat gestartet!',
+                `round-${r.id}-${curRound}`
+              );
+            }
+            if (!prev.revealed && curRev) {
+              sendWebNotification(
+                `👀 Boards aufgedeckt!`,
+                `Alle Bingo-Boards in ${r.name || 'Party-Gruppe'} sind jetzt sichtbar.`,
+                `reveal-${r.id}`
+              );
+            }
+            if (rx && rx.nonce && rx.nonce !== prev.rxNonce && (rx.senderUid || rx.senderId) !== user.uid) {
+              const viewingThis = state.screen === 'room' && state.activeRoomId === r.id && !document.hidden;
+              const ageMs = Date.now() - Number(rx.sentAt || 0);
+              if (!viewingThis && (!rx.sentAt || ageMs < 25000)) {
+                sendWebNotification(
+                  `${rx.emoji} ${rx.senderName || 'Freund'} in ${r.name || 'Party-Gruppe'}`,
+                  'Hat eine Live-Party-Reaktion geschickt!',
+                  `rx-${r.id}`
+                );
+              }
+            }
+          }
+          state.knownRoomMeta[r.id] = { round: curRound, revealed: curRev, rxNonce: rx?.nonce || '' };
+        }
+      }
+
+      state.rooms = rooms;
       scheduleRender();
     }
   );
@@ -1342,20 +1627,158 @@ function renderAuthView() {
 function renderHomeView() {
   const name = getDisplayName();
   const initial = (name[0] || 'P').toUpperCase();
+  const email = state.user?.email || '';
+  const tab = state.homeTab || 'groups';
 
-  return `
-    ${!state.isOnline ? `<div class="offline-bar">Offline — Änderungen werden synchronisiert sobald du wieder Netz hast.</div>` : ''}
-    <div class="page-pad">
-      <header class="home-header">
-        <div class="home-brand">
-          <img src="./icon-180.png?v=13" alt="PartyBingo" class="home-logo" />
+  let bodyHtml = '';
+  if (tab === 'join') {
+    bodyHtml = `
+      <div class="oled-card form-stack" style="border-color:rgba(48,209,88,0.45)">
+        <div style="display:flex;align-items:center;gap:11px">
+          <div style="width:40px;height:40px;border-radius:50%;background:var(--mint-bg);color:var(--mint);display:grid;place-items:center;flex-shrink:0">
+            ${ic('hash', 19)}
+          </div>
           <div>
-            <div class="brand-title">PartyBingo</div>
-            <div class="brand-user"><span class="live-dot"></span><span>${esc(name)}</span></div>
+            <div style="font-weight:800;font-size:1rem">Gruppe beitreten</div>
+            <div style="font-size:0.78rem;color:var(--text-sec)">6-stelligen Code oder Einladungs-Link eingeben</div>
           </div>
         </div>
-        <button class="avatar-btn" data-action="open-profile" aria-label="Profil">${esc(initial)}</button>
-      </header>
+        <div>
+          <label class="field-label" for="home-join-code">Code oder Link</label>
+          <input id="home-join-code" class="input" placeholder="z. B. 937482" />
+        </div>
+        <button class="btn btn-mint btn-full" data-action="tab-join-submit">Sofort beitreten</button>
+      </div>
+
+      <div class="oled-card form-stack" style="border-color:rgba(10,132,255,0.45)">
+        <div style="display:flex;align-items:center;gap:11px">
+          <div style="width:40px;height:40px;border-radius:50%;background:var(--blue-bg);color:var(--blue);display:grid;place-items:center;flex-shrink:0">
+            ${ic('plus', 19)}
+          </div>
+          <div>
+            <div style="font-weight:800;font-size:1rem">Neue Party-Gruppe</div>
+            <div style="font-size:0.78rem;color:var(--text-sec)">Starte einen neuen Raum für deine Crew</div>
+          </div>
+        </div>
+        <div>
+          <label class="field-label" for="home-create-name">Gruppenname</label>
+          <input id="home-create-name" class="input" placeholder="z. B. Silvester Crew" />
+        </div>
+        <div>
+          <label class="field-label">Start-Coins pro Spieler</label>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+            ${[500, 1000, 2500].map((c) => `
+              <button type="button" class="size-btn ${state.homeCreateCoins === c ? 'active' : ''}" data-action="tab-create-coins" data-coins="${c}">${c}</button>
+            `).join('')}
+          </div>
+        </div>
+        <button class="btn btn-blue btn-full" data-action="tab-create-submit">Gruppe erstellen</button>
+      </div>
+    `;
+  } else if (tab === 'profile') {
+    const savedCount = (state.savedBingoItems?.length || 0) + (state.savedBetQuestions?.length || 0);
+    bodyHtml = `
+      <div class="oled-card form-stack">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="width:48px;height:48px;border-radius:50%;background:var(--gold-bg);color:var(--gold);border:1px solid rgba(255,214,10,0.45);font-family:var(--font-display);font-weight:800;font-size:1.1rem;display:grid;place-items:center;flex-shrink:0">${esc(initial)}</div>
+          <div style="min-width:0">
+            <div style="font-weight:800;font-size:1.05rem">${esc(name)}</div>
+            ${email ? `<div style="font-size:0.78rem;color:var(--text-sec);word-break:break-all">${esc(email)}</div>` : ''}
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:flex-end">
+          <div style="flex:1">
+            <label class="field-label" for="home-pf-nick">Spielername</label>
+            <input id="home-pf-nick" class="input" value="${esc(name)}" />
+          </div>
+          <button class="btn btn-blue" style="min-height:48px" data-action="profile-save-nick">OK</button>
+        </div>
+      </div>
+
+      <div class="oled-card form-stack">
+        <div style="font-weight:800;font-size:0.95rem">Standard-Bingo-Größe</div>
+        <div class="size-row">
+          ${[2, 3, 4, 5].map((s) => `
+            <button type="button" class="size-btn ${state.defaultGridSize === s ? 'active' : ''}" data-action="profile-grid-size" data-size="${s}">${s}×${s}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      ${(() => {
+        const notifsActive = state.notifPerm === 'granted' && state.notificationsEnabled;
+        return `
+          <div class="oled-card form-stack" style="border-color:${notifsActive ? 'rgba(48,209,88,0.45)' : 'var(--border)'}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <div style="width:40px;height:40px;border-radius:50%;background:${notifsActive ? 'var(--mint-bg)' : 'var(--card)'};color:${notifsActive ? 'var(--mint)' : 'var(--text-sec)'};display:grid;place-items:center;flex-shrink:0">
+                  ${ic('bell', 19)}
+                </div>
+                <div style="min-width:0">
+                  <div style="font-weight:800;font-size:0.95rem">Benachrichtigungen</div>
+                  <div style="font-size:0.76rem;color:var(--text-sec)">
+                    ${notifsActive ? 'Aktiv für Bingos, Wetten & Runden' : state.notifPerm === 'denied' ? 'Im Browser blockiert' : 'Tippe zum Aktivieren'}
+                  </div>
+                </div>
+              </div>
+              <button class="btn ${notifsActive ? 'btn-soft-mint' : 'btn-blue'} btn-sm" style="min-height:42px;padding:0 14px" data-action="toggle-notifs">
+                ${notifsActive ? 'Aktiv' : 'Aktivieren'}
+              </button>
+            </div>
+            <button class="btn btn-ghost btn-sm btn-full" data-action="test-notif">${ic('bell', 15)} Test-Benachrichtigung senden</button>
+          </div>
+        `;
+      })()}
+
+      <div class="oled-card form-stack" style="border-color:rgba(10,132,255,0.45)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <div style="width:40px;height:40px;border-radius:50%;background:var(--blue-bg);color:var(--blue);display:grid;place-items:center;flex-shrink:0">
+              ${ic('download', 19)}
+            </div>
+            <div style="min-width:0">
+              <div style="font-weight:800;font-size:0.95rem">Als App installieren</div>
+              <div style="font-size:0.76rem;color:var(--text-sec)">
+                ${state.isInstalledPwa ? 'Bereits auf deinem Gerät installiert ✓' : 'Vollbild & Direktstart auf dem Home-Screen'}
+              </div>
+            </div>
+          </div>
+          ${!state.isInstalledPwa ? `
+            <button class="btn btn-blue btn-sm" style="min-height:42px;padding:0 14px" data-action="install-pwa">Installieren</button>
+          ` : ''}
+        </div>
+      </div>
+
+      ${savedCount > 0 ? `
+        <div class="oled-card form-stack">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-weight:800;font-size:0.92rem">Gespeicherte Ideen (${savedCount})</span>
+            <button class="btn btn-sm" style="color:var(--red);min-height:36px" data-action="profile-clear-ideas">Alle leeren</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <button class="btn btn-ghost btn-sm" data-action="profile-logout">${ic('out', 16)} Abmelden</button>
+        <button class="btn btn-soft-red btn-sm" data-action="profile-delete">${ic('trash', 16)} Konto löschen</button>
+      </div>
+    `;
+  } else {
+    bodyHtml = `
+      ${!state.isInstalledPwa && !state.installBannerDismissed ? `
+        <div class="oled-card" style="padding:12px 13px;border-color:rgba(10,132,255,0.45);background:rgba(14,36,64,0.42);display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <span style="color:var(--blue);flex-shrink:0">${ic('download', 19)}</span>
+            <div style="min-width:0">
+              <div style="font-weight:800;font-size:0.88rem">PartyBingo als App laden</div>
+              <div style="font-size:0.74rem;color:var(--text-sec)">Schneller Start &amp; Benachrichtigungen</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+            <button class="btn btn-blue btn-sm" style="min-height:38px;padding:0 12px" data-action="install-pwa">Laden</button>
+            <button class="icon-btn" style="width:36px;height:36px" data-action="dismiss-install" aria-label="Schließen">${ic('close', 15)}</button>
+          </div>
+        </div>
+      ` : ''}
 
       <div class="action-pair">
         <button class="btn btn-blue" data-action="open-create-group">${ic('plus', 19)} Neue Gruppe</button>
@@ -1385,14 +1808,15 @@ function renderHomeView() {
               <button class="icon-btn" data-action="home-room-menu" data-room="${esc(r.id)}" aria-label="Optionen">${ic('dots', 18)}</button>
             </div>
             <div class="jump-row">
-              <button class="btn btn-soft-mint btn-sm" data-action="open-room" data-room="${esc(r.id)}" data-tab="bingo">${ic('grid', 16)} Bingo</button>
-              <button class="btn btn-soft-blue btn-sm" data-action="open-room" data-room="${esc(r.id)}" data-tab="bets">${ic('trend', 16)} Wetten</button>
+              <button class="btn btn-soft-mint btn-sm" data-action="open-room" data-room="${esc(r.id)}" data-tab="bingo">${ic('grid', 15)} Bingo</button>
+              <button class="btn btn-soft-blue btn-sm" data-action="open-room" data-room="${esc(r.id)}" data-tab="bets">${ic('trend', 15)} Wetten</button>
+              <button class="btn btn-soft-gold btn-sm" data-action="open-room" data-room="${esc(r.id)}" data-tab="crew">${ic('trophy', 15)} Crew</button>
             </div>
           </article>
         `).join('')}
       ` : `
         <div class="empty-card">
-          <div class="empty-art"><img src="./hero.jpg?v=13" alt="PartyBingo" /></div>
+          <div class="empty-art"><img src="./hero.jpg?v=15" alt="PartyBingo" /></div>
           <div class="empty-body">
             <h3>Starte deine erste Runde</h3>
             <p>Erstelle eine Gruppe, teile den Link und spielt sofort Bingo &amp; Wetten in Echtzeit.</p>
@@ -1400,6 +1824,40 @@ function renderHomeView() {
           </div>
         </div>
       `}
+    `;
+  }
+
+  return `
+    ${!state.isOnline ? `<div class="offline-bar">Offline — Änderungen werden synchronisiert sobald du wieder Netz hast.</div>` : ''}
+    <div class="page-pad">
+      <header class="home-header">
+        <div class="home-brand">
+          <img src="./icon-180.png?v=15" alt="PartyBingo" class="home-logo" />
+          <div>
+            <div class="brand-title">PartyBingo</div>
+            <div class="brand-user"><span class="live-dot"></span><span>${esc(name)}</span></div>
+          </div>
+        </div>
+        <button class="avatar-btn ${tab === 'profile' ? 'active' : ''}" data-action="home-tab" data-tab="profile" aria-label="Profil">${esc(initial)}</button>
+      </header>
+
+      ${bodyHtml}
+    </div>
+
+    <div class="floating-dock-wrap">
+      <div class="dock-row" style="max-width:420px">
+        <nav class="dock-pill" aria-label="Hauptnavigation">
+          <button class="dock-tab ${tab === 'groups' ? 'active-mint' : ''}" data-action="home-tab" data-tab="groups">
+            ${ic('crew', 19)}<span>Gruppen</span>
+          </button>
+          <button class="dock-tab ${tab === 'join' ? 'active-blue' : ''}" data-action="home-tab" data-tab="join">
+            ${ic('hash', 19)}<span>Beitreten</span>
+          </button>
+          <button class="dock-tab ${tab === 'profile' ? 'active-gold' : ''}" data-action="home-tab" data-tab="profile">
+            ${ic('user', 19)}<span>Profil</span>
+          </button>
+        </nav>
+      </div>
     </div>
   `;
 }
@@ -1620,6 +2078,17 @@ function renderBetsTab() {
   `;
 }
 
+function formatShortDate(epochMs) {
+  if (!epochMs) return '';
+  try {
+    const d = new Date(Number(epochMs));
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  } catch (_) {
+    return '';
+  }
+}
+
 function renderCrewTab() {
   const room = state.activeRoom;
   const uid = state.user?.uid;
@@ -1630,10 +2099,128 @@ function renderCrewTab() {
   state.bingoCards.forEach((c) => {
     const cid = c.userId || c.id;
     if (cid && !byUid.has(cid)) {
-      byUid.set(cid, { id: cid, uid: cid, name: c.userName || 'Spieler', coins: Number(room?.startingCoins || 1000), bingos: Number(c.bingoLineCount || 0) });
+      byUid.set(cid, {
+        id: cid, uid: cid, name: c.userName || 'Spieler',
+        coins: Number(room?.startingCoins || 1000),
+        wins: 0, bingos: Number(c.bingoLineCount || 0),
+        totalBingos: Number(c.bingoLineCount || 0), roundWins: 0
+      });
     }
   });
-  const players = [...byUid.values()].sort((a, b) => (Number(b.coins || 0) - Number(a.coins || 0)) || (Number(b.bingos || 0) - Number(a.bingos || 0)));
+  const players = [...byUid.values()].sort(
+    (a, b) => (Number(b.coins || 0) - Number(a.coins || 0)) ||
+      ((Number(b.roundWins || 0) + Number(b.wins || 0)) - (Number(a.roundWins || 0) + Number(a.wins || 0)))
+  );
+
+  const hallOfFame = [...players].sort((a, b) => {
+    const wa = Number(a.roundWins || 0) + Number(a.wins || 0);
+    const wb = Number(b.roundWins || 0) + Number(b.wins || 0);
+    if (wb !== wa) return wb - wa;
+    const ba = Math.max(Number(a.totalBingos || 0), Number(a.bingos || 0));
+    const bb = Math.max(Number(b.totalBingos || 0), Number(b.bingos || 0));
+    if (bb !== ba) return bb - ba;
+    return Number(b.coins || 0) - Number(a.coins || 0);
+  });
+
+  const subSwitch = `
+    <div class="seg-switch">
+      <button class="seg-btn ${state.crewSubTab === 'ranking' ? 'active-gold' : ''}" data-action="crew-subtab" data-sub="ranking">${ic('trophy', 15)} Rangliste</button>
+      <button class="seg-btn ${state.crewSubTab === 'history' ? 'active' : ''}" data-action="crew-subtab" data-sub="history">${ic('timer', 15)} Verlauf</button>
+    </div>
+  `;
+
+  if (state.crewSubTab === 'history') {
+    const roundHistory = Array.isArray(room?.roundHistory) ? room.roundHistory : [];
+    const resolvedBets = state.bets.filter((b) => b.status === 'resolved');
+
+    return `
+      <div class="page-pad">
+        ${subSwitch}
+
+        <div class="section-kicker">SIEGER-BILANZ (ALLE RUNDEN &amp; WETTEN)</div>
+
+        ${hallOfFame.map((p, idx) => {
+          const pid = p.uid || p.id;
+          const isMe = pid === uid;
+          const roundWins = Number(p.roundWins || 0);
+          const betWins = Number(p.wins || 0);
+          const totalBingos = Math.max(Number(p.totalBingos || 0), Number(p.bingos || 0));
+          const totalWins = roundWins + betWins;
+          const medal = idx === 0 ? '#ffd60a' : idx === 1 ? '#d1d5db' : idx === 2 ? '#ff9f0a' : 'var(--text-sec)';
+          return `
+            <div class="oled-card" style="display:flex;flex-direction:column;gap:10px;${idx === 0 && totalWins > 0 ? 'border-color:rgba(255,214,10,0.55)' : isMe ? 'background:rgba(14,36,64,0.45);border-color:rgba(10,132,255,0.5)' : ''}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                  <div class="rank-box" style="width:32px;height:32px;color:${medal};border-color:${medal}55">#${idx + 1}</div>
+                  <div style="font-weight:800;font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                    ${esc(p.name || 'Spieler')}${isMe ? ' (Du)' : ''}
+                  </div>
+                </div>
+                <span class="badge badge-gold-border">🏆 ${totalWins} ${totalWins === 1 ? 'Sieg' : 'Siege'}</span>
+              </div>
+              <div class="stat-grid">
+                <div class="stat-box"><div class="stat-val mono" style="color:var(--mint)">${roundWins}</div><div class="stat-lbl">Runden</div></div>
+                <div class="stat-box"><div class="stat-val mono" style="color:var(--gold)">${totalBingos}</div><div class="stat-lbl">Bingos</div></div>
+                <div class="stat-box"><div class="stat-val mono" style="color:var(--blue)">${betWins}</div><div class="stat-lbl">Wetten</div></div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+
+        <div class="section-kicker" style="margin-top:6px">BINGO-RUNDEN VERLAUF</div>
+
+        ${roundHistory.length === 0 ? `
+          <div class="oled-card" style="font-size:0.84rem;color:var(--text-sec);line-height:1.45">
+            Runde ${Math.max(1, Number(room?.roundNumber || 1))} läuft gerade. Sobald ihr eine neue Runde startet, wird der Sieger automatisch hier gespeichert.
+          </div>
+        ` : roundHistory.map((entry) => `
+          <div class="oled-card" style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span class="badge badge-mint">RUNDE ${entry.roundNumber}</span>
+              <span class="mono" style="font-size:0.72rem;color:var(--text-muted)">${esc(formatShortDate(entry.endedAt))}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;font-weight:800;font-size:0.95rem">
+              <span style="color:var(--gold)">${ic('trophy', 17)}</span>
+              <span>${entry.winnerBingos > 0 ? `${esc(entry.winnerName)} • ${entry.winnerBingos}× Bingo` : `${esc(entry.winnerName)} (Führung)`}</span>
+            </div>
+            ${Array.isArray(entry.standings) && entry.standings.length ? `
+              <div class="picks-wrap">
+                ${entry.standings.map((s) => `<span class="pick-chip">${esc(s)}</span>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `).join('')}
+
+        <div class="section-kicker" style="margin-top:6px">ENTSCHIEDENE WETTEN (${resolvedBets.length})</div>
+
+        ${resolvedBets.length === 0 ? `
+          <div class="oled-card" style="font-size:0.84rem;color:var(--text-sec)">
+            Noch keine ausgewerteten Wetten in dieser Gruppe.
+          </div>
+        ` : resolvedBets.map((bet) => {
+          const wagers = state.wagersByBet[bet.id] || [];
+          const isCancelled = bet.outcome === 'cancelled';
+          const winners = isCancelled ? [] : wagers.filter((w) => Number(w.payoutAmount || 0) > 0);
+          return `
+            <div class="oled-card" style="display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <span class="badge ${isCancelled ? 'badge-gold' : 'badge-blue'}">
+                  ${isCancelled ? 'STORNIERT' : `SIEGER: ${esc((bet.outcomeLabel || bet.outcome || '-').toUpperCase())}`}
+                </span>
+                <span class="mono" style="font-size:0.74rem;color:var(--gold)">Pot ${betTotalPool(bet)}</span>
+              </div>
+              <div style="font-weight:800;font-size:0.94rem">${esc(bet.question)}</div>
+              ${winners.length ? `
+                <div class="picks-wrap">
+                  ${winners.map((w) => `<span class="badge badge-mint">🏆 ${esc(w.userName || 'Spieler')} +${w.payoutAmount}</span>`).join('')}
+                </div>
+              ` : !isCancelled ? `<div style="font-size:0.76rem;color:var(--text-muted)">Niemand hatte richtig getippt (Einsätze erstattet).</div>` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
 
   const totalPlayers = Math.max(1, players.length);
   const readyPlayers = state.bingoCards.filter((c) => c.locked || (Array.isArray(c.cells) && c.cells.length > 0 && c.cells.every((x) => x.text && x.text.trim()))).length;
@@ -1642,6 +2229,8 @@ function renderCrewTab() {
 
   return `
     <div class="page-pad">
+      ${subSwitch}
+
       <button class="invite-hero" data-action="share-room" data-room="${esc(room.id)}">
         <div style="display:flex;align-items:center;gap:12px;min-width:0">
           <div class="invite-icon-circle">${ic('userplus', 19)}</div>
@@ -1693,6 +2282,7 @@ function renderCrewTab() {
         const total = card ? Math.max(1, (card.cells || []).length) : 9;
         const isMe = pid === uid;
         const canInspect = Boolean(card && (revealed || isMe || card.hasBingo));
+        const totalWins = Number(p.roundWins || 0) + Number(p.wins || 0);
         const rankColor = idx === 0 ? '#ffd60a' : idx === 1 ? '#d1d5db' : idx === 2 ? '#ff9f0a' : 'var(--text-sec)';
         const eyeCls = revealed ? 'gold' : canInspect ? 'mint' : '';
 
@@ -1706,7 +2296,7 @@ function renderCrewTab() {
                 </div>
                 <div style="display:flex;gap:8px;font-size:0.76rem;color:var(--text-sec);margin-top:2px">
                   <span class="mono">${checked}/${total}</span>
-                  ${card?.locked && !card?.hasBingo ? `<span style="color:var(--blue);font-weight:700">Bereit</span>` : ''}
+                  ${totalWins > 0 ? `<span class="mono" style="color:var(--gold);font-weight:800">🏆 ${totalWins}</span>` : ''}
                   ${card?.hasBingo ? `<span class="mono" style="color:var(--mint);font-weight:800">${Math.max(1, Number(card.bingoLineCount || 1))}× BINGO</span>` : ''}
                 </div>
               </div>
@@ -1799,7 +2389,7 @@ function renderApp() {
     viewKey = `room:${state.activeRoomId}:${state.roomTab}`;
     html = renderRoomView();
   } else {
-    viewKey = 'home';
+    viewKey = `home:${state.homeTab}`;
     html = renderHomeView();
   }
 
@@ -2471,8 +3061,100 @@ function initDelegation() {
           }
         }
         break;
+      case 'install-pwa':
+        await triggerPwaInstall();
+        break;
+      case 'dismiss-install':
+        state.installBannerDismissed = true;
+        localStorage.setItem('pb_hide_install', '1');
+        scheduleRender(true);
+        break;
+      case 'toggle-notifs':
+        if (state.notifPerm !== 'granted') {
+          await requestWebNotificationPermission(false);
+        } else {
+          state.notificationsEnabled = !state.notificationsEnabled;
+          localStorage.setItem('pb_notifs_enabled', state.notificationsEnabled ? '1' : '0');
+          showToast(state.notificationsEnabled ? 'Benachrichtigungen aktiviert!' : 'Benachrichtigungen pausiert.');
+          scheduleRender(true);
+        }
+        break;
+      case 'test-notif':
+        if (state.notifPerm !== 'granted') {
+          await requestWebNotificationPermission(true);
+        } else {
+          const ok = await sendWebNotification('🎉 PartyBingo Test-Meldung', 'Echte Benachrichtigungen funktionieren einwandfrei!', 'pb-test', true);
+          if (!ok) showToast('Benachrichtigung konnte nicht angezeigt werden.', 'err');
+        }
+        break;
+      case 'home-tab':
+        buzz(8);
+        state.homeTab = el.dataset.tab || 'groups';
+        scheduleRender(true);
+        break;
+      case 'tab-join-submit': {
+        const val = (root.querySelector('#home-join-code')?.value || '').trim();
+        if (!val) { showToast('Bitte Code oder Link eingeben.', 'err'); return; }
+        await joinRoomByCode(val);
+        break;
+      }
+      case 'tab-create-coins':
+        state.homeCreateCoins = Number(el.dataset.coins || 1000);
+        scheduleRender(true);
+        break;
+      case 'tab-create-submit': {
+        const name = (root.querySelector('#home-create-name')?.value || '').trim();
+        await createGroup(name, state.homeCreateCoins || 1000);
+        break;
+      }
+      case 'profile-save-nick': {
+        const next = (root.querySelector('#home-pf-nick')?.value || '').trim();
+        if (!next) return;
+        state.nickname = next;
+        localStorage.setItem('pb_nickname', next);
+        if (state.user) {
+          updateProfile(state.user, { displayName: next }).catch(() => {});
+          for (const r of state.rooms) {
+            updateDoc(doc(db, 'rooms', r.id, 'members', state.user.uid), { name: next }).catch(() => {});
+            updateDoc(doc(db, 'rooms', r.id, 'bingo_cards', state.user.uid), { userName: next }).catch(() => {});
+          }
+        }
+        showToast(`Name gespeichert: ${next}`, 'ok');
+        scheduleRender(true);
+        break;
+      }
+      case 'profile-grid-size':
+        state.defaultGridSize = Number(el.dataset.size || 3);
+        localStorage.setItem('pb_default_grid', String(state.defaultGridSize));
+        showToast(`Standard-Bingo: ${state.defaultGridSize}×${state.defaultGridSize}`, 'ok');
+        scheduleRender(true);
+        break;
+      case 'profile-clear-ideas':
+        if (state.user) {
+          await setDoc(doc(db, 'users', state.user.uid), { savedBingoItems: [], savedBetQuestions: [] }, { merge: true }).catch(() => {});
+          showToast('Ideen geleert.');
+        }
+        break;
+      case 'profile-logout':
+        await signOut(auth);
+        break;
+      case 'profile-delete':
+        if (!confirm('Account wirklich dauerhaft löschen?')) return;
+        try {
+          const uid = state.user.uid;
+          for (const r of state.rooms) {
+            await updateDoc(doc(db, 'rooms', r.id), { memberUids: arrayRemove(uid) }).catch(() => {});
+          }
+          await deleteDoc(doc(db, 'users', uid)).catch(() => {});
+          await deleteUser(state.user);
+          showToast('Account gelöscht.');
+        } catch (_) {
+          showToast('Bitte kurz neu anmelden und erneut versuchen.', 'err');
+        }
+        break;
       case 'open-profile':
-        openProfileModal();
+        state.homeTab = 'profile';
+        scheduleRender(true);
         break;
       case 'open-create-group':
         openCreateGroupModal();
@@ -2506,6 +3188,11 @@ function initDelegation() {
         buzz(8);
         state.roomTab = el.dataset.tab;
         state.reactionTrayOpen = false;
+        scheduleRender(true);
+        break;
+      case 'crew-subtab':
+        buzz(8);
+        state.crewSubTab = el.dataset.sub;
         scheduleRender(true);
         break;
       case 'toggle-reaction-tray':

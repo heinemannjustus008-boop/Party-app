@@ -334,6 +334,8 @@ fun RoomDetailScreen(
                         room = room,
                         members = members,
                         bingoCards = bingoCards,
+                        bets = bets,
+                        allWagersByBet = allWagersByBet,
                         currentUserId = currentUserId,
                         boardsRevealed = room.boardsRevealed,
                         onRevealAllBoards = {
