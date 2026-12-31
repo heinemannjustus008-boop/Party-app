@@ -111,60 +111,93 @@ fun MarketsTab(
             }
         }
 
-        // Filter Chips + Batch Bets + Optional AI Inspiration
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        // Clean 3-tab Filter Bar (never squeezes on compact phones)
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = ObsidianCard,
+            border = BorderStroke(1.dp, ObsidianBorder),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MarketFilterPill("Alle", statusFilter == "all") { statusFilter = "all" }
-                MarketFilterPill("Offen", statusFilter == "open") { statusFilter = "open" }
-                MarketFilterPill("Beendet", statusFilter == "resolved") { statusFilter = "resolved" }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(
-                    onClick = onOpenBatchBets,
-                    shape = CircleShape,
-                    color = ElectricVioletContainer,
-                    border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .height(44.dp)
-                        .testTag("batch_bets_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf("all" to "Alle", "open" to "Offen", "resolved" to "Beendet").forEach { (key, label) ->
+                    val selected = statusFilter == key
+                    Surface(
+                        onClick = { statusFilter = key },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) ElectricVioletContainer else Color.Transparent,
+                        border = if (selected) BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.6f)) else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
-                        Icon(Icons.Default.PlaylistAdd, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(16.dp))
-                        Text("Mehrere", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = ElectricViolet)
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) ElectricViolet else TextSecondary,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
+            }
+        }
 
-                Surface(
-                    onClick = { if (!isAiLoading) onGenerateAiBets() },
-                    enabled = !isAiLoading,
-                    shape = CircleShape,
-                    color = ObsidianCard,
-                    border = BorderStroke(1.dp, ObsidianBorder),
-                    modifier = Modifier
-                        .height(44.dp)
-                        .testTag("ai_bets_button")
+        // Secondary Quick Actions (Mehrere Wetten & KI-Ideen)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                onClick = onOpenBatchBets,
+                shape = RoundedCornerShape(14.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.dp, ObsidianBorder),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("batch_bets_button")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (isAiLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = NeonMint)
-                        } else {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = NeonMint, modifier = Modifier.size(15.dp))
-                        }
-                        Text("KI", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Icon(Icons.Default.PlaylistAdd, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Mehrere Wetten", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = TextPrimary, maxLines = 1)
+                }
+            }
+
+            Surface(
+                onClick = { if (!isAiLoading) onGenerateAiBets() },
+                enabled = !isAiLoading,
+                shape = RoundedCornerShape(14.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.dp, ObsidianBorder),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("ai_bets_button")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isAiLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = NeonMint)
+                    } else {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = NeonMint, modifier = Modifier.size(16.dp))
                     }
+                    Spacer(Modifier.width(6.dp))
+                    Text("KI-Ideen", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = TextPrimary, maxLines = 1)
                 }
             }
         }
@@ -557,33 +590,6 @@ fun MarketsTab(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun MarketFilterPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (selected) ElectricVioletContainer else ObsidianCard,
-        border = BorderStroke(1.dp, if (selected) ElectricViolet else ObsidianBorder),
-        modifier = Modifier.height(40.dp)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 14.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) TextPrimary else TextSecondary
-            )
-        }
     }
 }
 

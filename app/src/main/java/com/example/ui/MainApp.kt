@@ -13,6 +13,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -35,7 +36,9 @@ fun MainAppContent(
     activity: Activity,
     authRepository: AuthRepository,
     partyRepository: PartyRepository,
-    aiRepository: AiRepository
+    aiRepository: AiRepository,
+    pendingInviteCode: String? = null,
+    onConsumeInviteCode: () -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val prefs = remember { activity.getSharedPreferences("party_bingo_prefs", Context.MODE_PRIVATE) }
@@ -44,11 +47,12 @@ fun MainAppContent(
     var isAuthLoading by remember { mutableStateOf(false) }
     var isAiLoading by remember { mutableStateOf(false) }
     var isCreatingRoom by remember { mutableStateOf(false) }
+    val busyCellKeys = remember { mutableStateListOf<String>() }
 
-    var route by remember { mutableStateOf(AppRoute.LOBBY) }
-    var activeRoomId by remember { mutableStateOf<String?>(null) }
-    var preselectedQuickBetGroupId by remember { mutableStateOf<String?>(null) }
-    var roomInitialTab by remember { mutableStateOf(0) }
+    var route by rememberSaveable { mutableStateOf(AppRoute.LOBBY) }
+    var activeRoomId by rememberSaveable { mutableStateOf<String?>(null) }
+    var preselectedQuickBetGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var roomInitialTab by rememberSaveable { mutableIntStateOf(0) }
     var userRooms by remember { mutableStateOf<List<Room>>(emptyList()) }
     var userSavedIdeas by remember { mutableStateOf(UserSavedIdeas()) }
     var currentRoom by remember { mutableStateOf<Room?>(null) }
@@ -57,6 +61,18 @@ fun MainAppContent(
     var bets by remember { mutableStateOf<List<Bet>>(emptyList()) }
     var userWagers by remember { mutableStateOf<Map<String, Wager>>(emptyMap()) }
     var allWagersByBet by remember { mutableStateOf<Map<String, List<Wager>>>(emptyMap()) }
+
+    // Keep auth state strictly in sync with FirebaseAuth
+    LaunchedEffect(Unit) {
+        authRepository.observeAuthState().collectLatest { authUser ->
+            currentUser = authUser
+            if (authUser == null) {
+                activeRoomId = null
+                currentRoom = null
+                route = AppRoute.LOBBY
+            }
+        }
+    }
 
     val user = currentUser
     var customNickname by remember(user?.uid) {
@@ -88,10 +104,36 @@ fun MainAppContent(
         }
     }
 
-    // Observe active group, members, bingo cards, and bets
-    LaunchedEffect(activeRoomId) {
+    // Auto-join group when opened via clickable Group Invite Link (?join=CODE)
+    LaunchedEffect(user?.uid, pendingInviteCode) {
+        val uid = user?.uid
+        val code = pendingInviteCode
+        if (uid != null && !code.isNullOrBlank()) {
+            onConsumeInviteCode()
+            val result = partyRepository.joinRoomByCode(code, uid, customNickname)
+            if (result.isSuccess) {
+                activeRoomId = result.getOrNull()
+                roomInitialTab = 0
+                route = AppRoute.ROOM
+                Toast.makeText(activity, "Per Einladungs-Link beigetreten (#$code)!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(
+                    activity,
+                    result.exceptionOrNull()?.message ?: "Gruppe #$code nicht gefunden",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    // Observe active group, members, bingo cards, and bets + self-heal missing member/card
+    LaunchedEffect(activeRoomId, user?.uid) {
         val roomId = activeRoomId
-        if (roomId != null) {
+        val uid = user?.uid
+        if (roomId != null && uid != null) {
+            launch {
+                partyRepository.ensureUserInRoom(roomId, uid, customNickname)
+            }
             launch {
                 partyRepository.observeRoom(roomId).collectLatest { r ->
                     currentRoom = r
@@ -557,30 +599,45 @@ fun MainAppContent(
                             route = AppRoute.QUICK_BETS
                         },
                         onCellClicked = { cardId, cellIndex, checked ->
-                            coroutineScope.launch {
-                                val res = partyRepository.updateBingoCell(
-                                    roomId = roomVal.id,
-                                    cardId = cardId,
-                                    cellIndex = cellIndex,
-                                    checked = checked,
-                                    userId = user.uid,
-                                    userName = customNickname
-                                )
-                                res.onSuccess { bonusCoins ->
-                                    if (bonusCoins > 0) {
-                                        Toast.makeText(activity, "BINGO! +$bonusCoins Bonus-Coins erhalten!", Toast.LENGTH_SHORT).show()
+                            val cellKey = "${roomVal.id}:$cellIndex"
+                            if (cellKey !in busyCellKeys) {
+                                busyCellKeys.add(cellKey)
+                                coroutineScope.launch {
+                                    try {
+                                        val res = partyRepository.updateBingoCell(
+                                            roomId = roomVal.id,
+                                            cardId = cardId,
+                                            cellIndex = cellIndex,
+                                            checked = checked,
+                                            userId = user.uid,
+                                            userName = customNickname
+                                        )
+                                        res.onSuccess { bonusCoins ->
+                                            if (bonusCoins > 0) {
+                                                Toast.makeText(activity, "BINGO! +$bonusCoins Bonus-Coins erhalten!", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }.onFailure {
+                                            Toast.makeText(activity, "Feld konnte kurz nicht gespeichert werden – bitte nochmal tippen.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } finally {
+                                        busyCellKeys.remove(cellKey)
                                     }
                                 }
                             }
                         },
                         onEditSingleCell = { cardId, cellIndex, newText ->
                             coroutineScope.launch {
-                                partyRepository.updateBingoCellText(
+                                val res = partyRepository.updateBingoCellText(
                                     roomId = roomVal.id,
                                     cardId = cardId,
                                     cellIndex = cellIndex,
-                                    newText = newText
+                                    newText = newText,
+                                    fallbackUserName = customNickname,
+                                    fallbackGridSize = roomVal.gridSize
                                 )
+                                res.onFailure {
+                                    Toast.makeText(activity, it.localizedMessage ?: "Feld konnte nicht gespeichert werden", Toast.LENGTH_SHORT).show()
+                                }
                                 if (newText.isNotBlank()) {
                                     partyRepository.saveUserBingoIdeas(user.uid, listOf(newText))
                                 }

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,9 +77,10 @@ fun RoomDetailScreen(
     BackHandler { onBack() }
 
     val context = LocalContext.current
-    var selectedTab by remember(room.id, initialTab) { mutableStateOf(initialTab) }
+    var selectedTab by rememberSaveable(room.id, initialTab) { mutableIntStateOf(initialTab) }
     var showNewBetDialog by remember { mutableStateOf(false) }
     var showGroupSettingsDialog by remember { mutableStateOf(false) }
+    var showDeleteRoomConfirm by remember { mutableStateOf(false) }
     var showGroupRevealDialog by remember { mutableStateOf(false) }
     var showRevealConfirmDialog by remember { mutableStateOf(false) }
     var showNewRoundDialog by remember { mutableStateOf(false) }
@@ -151,7 +153,8 @@ fun RoomDetailScreen(
     }
 
     fun shareGroupInvite() {
-        val shareText = "Komm in unsere Gruppe \"${room.name}\" bei PartyBingo & Bet! Gib einfach den Code #${room.code} ein."
+        val inviteUrl = "https://heinemannjustus008-boop.github.io/Party-app/play/?join=${room.code}"
+        val shareText = "Komm in unsere Gruppe \"${room.name}\" bei PartyBingo & Bet!\nDirekt beitreten: $inviteUrl\n(Code: #${room.code})"
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             putExtra(Intent.EXTRA_TEXT, shareText)
             type = "text/plain"
@@ -448,7 +451,15 @@ fun RoomDetailScreen(
                     3 -> LeaderboardTab(
                         members = members,
                         bingoCards = bingoCards,
-                        currentUserId = currentUserId
+                        currentUserId = currentUserId,
+                        boardsRevealed = room.boardsRevealed,
+                        onRevealAllBoards = {
+                            if (room.boardsRevealed) {
+                                showGroupRevealDialog = true
+                            } else {
+                                showRevealConfirmDialog = true
+                            }
+                        }
                     )
                 }
             }
@@ -549,18 +560,19 @@ fun RoomDetailScreen(
                             }
                             OutlinedButton(
                                 onClick = {
+                                    val inviteUrl = "https://heinemannjustus008-boop.github.io/Party-app/play/?join=${room.code}"
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Gruppen-Code", room.code))
-                                    Toast.makeText(context, "Code ${room.code} kopiert!", Toast.LENGTH_SHORT).show()
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Einladungs-Link", inviteUrl))
+                                    Toast.makeText(context, "Einladungs-Link kopiert!", Toast.LENGTH_SHORT).show()
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                             ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Kopieren")
+                                Text("Link")
                             }
                         }
                     }
@@ -607,13 +619,13 @@ fun RoomDetailScreen(
 
                     HorizontalDivider(color = ObsidianBorder)
 
-                    // Full-width stacked Leave / Delete buttons
+                    // Full-width stacked Leave / Delete buttons (Delete guarded by 2-step confirm!)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (isCreator) {
                             Button(
                                 onClick = {
                                     showGroupSettingsDialog = false
-                                    onDeleteGroup()
+                                    showDeleteRoomConfirm = true
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = CoralRed,
@@ -655,6 +667,42 @@ fun RoomDetailScreen(
                     }
                 ) {
                     Text(if (nameChanged) "Speichern & Fertig" else "Fertig", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    // 2-Step Confirmation before deleting the entire group for all members
+    if (showDeleteRoomConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteRoomConfirm = false },
+            containerColor = ObsidianCard,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text("Gruppe wirklich löschen?", fontWeight = FontWeight.ExtraBold, color = CoralRed)
+            },
+            text = {
+                Text(
+                    text = "Die Gruppe „${room.name}“ wird für alle Mitglieder dauerhaft entfernt. Wenn du nur rausgehen möchtest, nutze stattdessen „Gruppe verlassen“.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteRoomConfirm = false
+                        onDeleteGroup()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CoralRed, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Endgültig löschen", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteRoomConfirm = false }) {
+                    Text("Abbrechen")
                 }
             }
         )

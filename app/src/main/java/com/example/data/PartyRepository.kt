@@ -49,11 +49,12 @@ class PartyRepository(context: Context) {
             .distinct()
         if (cleaned.isEmpty()) return
         try {
-            val docRef = usersCollection.document(userId)
-            val snap = docRef.get().await()
-            val existing = snap.toObject(UserSavedIdeas::class.java)?.savedBingoItems ?: emptyList()
-            val merged = (cleaned + existing).distinct().take(60)
-            docRef.set(mapOf("savedBingoItems" to merged), SetOptions.merge()).await()
+            usersCollection.document(userId)
+                .set(
+                    mapOf("savedBingoItems" to FieldValue.arrayUnion(*cleaned.toTypedArray())),
+                    SetOptions.merge()
+                )
+                .await()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -79,11 +80,12 @@ class PartyRepository(context: Context) {
         val cleaned = questions.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (cleaned.isEmpty()) return
         try {
-            val docRef = usersCollection.document(userId)
-            val snap = docRef.get().await()
-            val existing = snap.toObject(UserSavedIdeas::class.java)?.savedBetQuestions ?: emptyList()
-            val merged = (cleaned + existing).distinct().take(50)
-            docRef.set(mapOf("savedBetQuestions" to merged), SetOptions.merge()).await()
+            usersCollection.document(userId)
+                .set(
+                    mapOf("savedBetQuestions" to FieldValue.arrayUnion(*cleaned.toTypedArray())),
+                    SetOptions.merge()
+                )
+                .await()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -143,8 +145,7 @@ class PartyRepository(context: Context) {
             .whereArrayContains("memberUids", userId)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    Log.e("PartyRepository", "Failed to observe user rooms", error)
-                    close(error)
+                    Log.w("PartyRepository", "Transient error observing user rooms", error)
                     return@addSnapshotListener
                 }
                 val rooms = snapshot?.documents?.mapNotNull {
@@ -584,11 +585,35 @@ class PartyRepository(context: Context) {
             .await()
     }
 
+    suspend fun ensureUserInRoom(roomId: String, userId: String, userName: String) {
+        if (roomId.isBlank() || userId.isBlank()) return
+        try {
+            val roomSnap = roomsCollection.document(roomId).get().await()
+            if (!roomSnap.exists()) return
+            val room = roomSnap.toObject(Room::class.java) ?: return
+            val gridSize = room.gridSize.coerceIn(2, 5)
+            val startingCoins = room.startingCoins.coerceIn(100, 100_000)
+            ensureMemberExists(roomId, userId, userName, startingCoins)
+            val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(userId)
+            if (!cardRef.get().await().exists()) {
+                createInitialBingoCard(roomId, userId, userName, gridSize, room.customPool)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PartyRepository", "Could not self-heal user in room $roomId", e)
+        }
+    }
+
     suspend fun joinRoomByCode(code: String, userId: String, userName: String): Result<String> {
         return try {
-            val querySnapshot = roomsCollection.whereEqualTo("code", code.trim()).get().await()
+            val cleanCode = code.trim().removePrefix("#").uppercase()
+            if (cleanCode.isBlank()) {
+                return Result.failure(Exception("Bitte Gruppen-Code eingeben."))
+            }
+            val querySnapshot = roomsCollection.whereEqualTo("code", cleanCode).get().await()
             if (querySnapshot.isEmpty) {
-                return Result.failure(Exception("Raum mit Code $code nicht gefunden."))
+                return Result.failure(Exception("Raum mit Code #$cleanCode nicht gefunden."))
             }
             val roomDoc = querySnapshot.documents[0]
             val roomId = roomDoc.id
@@ -621,7 +646,10 @@ class PartyRepository(context: Context) {
     fun observeRoom(roomId: String): Flow<Room?> = callbackFlow {
         val listener = roomsCollection.document(roomId).addSnapshotListener { snapshot, error ->
             if (error != null) {
-                close(error)
+                Log.w("PartyRepository", "Transient error observing room $roomId", error)
+                return@addSnapshotListener
+            }
+            if (snapshot != null && !snapshot.exists() && snapshot.metadata.isFromCache) {
                 return@addSnapshotListener
             }
             val room = snapshot?.toObject(Room::class.java)?.copy(id = snapshot.id)
@@ -634,7 +662,7 @@ class PartyRepository(context: Context) {
         val listener = roomsCollection.document(roomId).collection("members")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    close(error)
+                    Log.w("PartyRepository", "Transient error observing members", error)
                     return@addSnapshotListener
                 }
                 val members = snapshot?.documents?.mapNotNull {
@@ -649,7 +677,7 @@ class PartyRepository(context: Context) {
         val listener = roomsCollection.document(roomId).collection("bingo_cards")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    close(error)
+                    Log.w("PartyRepository", "Transient error observing bingo cards", error)
                     return@addSnapshotListener
                 }
                 val cards = snapshot?.documents?.mapNotNull {
@@ -866,26 +894,53 @@ class PartyRepository(context: Context) {
         roomId: String,
         cardId: String,
         cellIndex: Int,
-        newText: String
+        newText: String,
+        fallbackUserName: String = "Spieler",
+        fallbackGridSize: Int = 3
     ): Result<Unit> {
         return try {
             val cardRef = roomsCollection.document(roomId).collection("bingo_cards").document(cardId)
             db.runTransaction { transaction ->
                 val snapshot = transaction.get(cardRef)
+                val trimmed = newText.trim()
+                if (!snapshot.exists()) {
+                    val safeGrid = fallbackGridSize.coerceIn(2, 5)
+                    val total = safeGrid * safeGrid
+                    val freshCells = (0 until total).map { i ->
+                        BingoCell(id = "cell_$i", text = if (i == cellIndex) trimmed else "", checked = false)
+                    }
+                    transaction.set(
+                        cardRef,
+                        BingoCard(
+                            roomId = roomId,
+                            userId = cardId,
+                            userName = fallbackUserName,
+                            gridSize = safeGrid,
+                            cells = freshCells,
+                            hasBingo = false,
+                            bingoLineCount = 0,
+                            locked = false
+                        )
+                    )
+                    return@runTransaction
+                }
                 val card = snapshot.toObject(BingoCard::class.java) ?: return@runTransaction
                 if (card.locked) {
                     throw IllegalStateException("Board ist bereits abgeschickt und gesperrt!")
                 }
-                val mutableCells = card.cells.toMutableList()
+                val gridSize = inferGridSize(card)
+                val totalCells = gridSize * gridSize
+                val mutableCells = (0 until totalCells).map { i ->
+                    card.cells.getOrNull(i)?.copy(id = "cell_$i")
+                        ?: BingoCell(id = "cell_$i", text = "", checked = false)
+                }.toMutableList()
                 if (cellIndex in mutableCells.indices) {
                     val old = mutableCells[cellIndex]
-                    val trimmed = newText.trim()
                     mutableCells[cellIndex] = old.copy(
                         text = trimmed,
                         checked = if (trimmed.isBlank()) false else old.checked
                     )
                 }
-                val gridSize = inferGridSize(card)
                 val lineCount = countBingoLines(mutableCells, gridSize)
                 transaction.update(
                     cardRef,
@@ -1015,7 +1070,7 @@ class PartyRepository(context: Context) {
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    close(error)
+                    Log.w("PartyRepository", "Transient error observing bets", error)
                     return@addSnapshotListener
                 }
                 val bets = snapshot?.documents?.mapNotNull {

@@ -89,48 +89,7 @@ fun BingoTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (!isLocked) {
-            // Explicit Back button bar when in Edit Mode
-            AnimatedVisibility(visible = editMode) {
-                Surface(
-                    onClick = { editMode = false },
-                    shape = RoundedCornerShape(14.dp),
-                    color = ElectricVioletContainer,
-                    border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("exit_bingo_edit_mode_back_button")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Zurück zum Spielen",
-                            tint = ElectricViolet,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Zurück zum Spielen",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = TextPrimary
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = "Tippe ein Feld",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ElectricViolet
-                        )
-                    }
-                }
-            }
-
-            // Segmented Play / Edit Mode Switch
+            // Single clean segmented switch directly above the Bingo Grid
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = ObsidianCard,
@@ -151,7 +110,7 @@ fun BingoTab(
                         modifier = Modifier.weight(1f)
                     )
                     ModeSegmentButton(
-                        label = "Felder bearbeiten",
+                        label = "Bearbeiten",
                         selected = editMode,
                         accent = ElectricViolet,
                         onClick = { editMode = true },
@@ -162,117 +121,10 @@ fun BingoTab(
                 }
             }
 
-            // Action Pills Row (Editor / Pool / KI-Ideen)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    onClick = { showFullBoardEditor = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = ObsidianCard,
-                    border = BorderStroke(1.dp, ObsidianBorder),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("open_full_bingo_editor")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Tune, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Editor", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    }
-                }
-
-                Surface(
-                    onClick = { showPoolDialog = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = ObsidianCard,
-                    border = BorderStroke(1.dp, ObsidianBorder),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("open_pool_dialog")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Lightbulb, contentDescription = null, tint = SolarGold, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Pool (${room.customPool.size})", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    }
-                }
-
-                Surface(
-                    onClick = { if (!isAiLoading) onGenerateAiBingo(gridSize * gridSize) },
-                    enabled = !isAiLoading,
-                    shape = RoundedCornerShape(14.dp),
-                    color = ObsidianCard,
-                    border = BorderStroke(1.dp, ObsidianBorder),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("ai_bingo_button")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isAiLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = NeonMint)
-                        } else {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = NeonMint, modifier = Modifier.size(16.dp))
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Text("KI-Ideen", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    }
-                }
-            }
-
-            // Direct Bingo Grid Size Picker (2x2 .. 5x5) — preserves filled cell texts!
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ObsidianCard,
-                border = BorderStroke(1.dp, ObsidianBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Default.GridOn, contentDescription = null, tint = NeonMint, modifier = Modifier.size(15.dp))
-                            Text(
-                                text = "Felder-Größe",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                        }
-                        Text(
-                            text = "${gridSize * gridSize} Felder",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = MonoFontFamily,
-                            color = NeonMint
-                        )
-                    }
+            // Edit Tools (only visible when Bearbeiten is active — keeps Play Mode ultra clean!)
+            AnimatedVisibility(visible = editMode) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Compact 1-row Grid Size Picker (2x2 .. 5x5)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -282,7 +134,7 @@ fun BingoTab(
                             Surface(
                                 onClick = { if (!selected) onResizeGrid(sizeOption) },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (selected) NeonMintContainer else ObsidianBg,
+                                color = if (selected) NeonMintContainer else ObsidianCard,
                                 border = BorderStroke(
                                     1.dp,
                                     if (selected) NeonMint else ObsidianBorder
@@ -292,11 +144,7 @@ fun BingoTab(
                                     .height(48.dp)
                                     .testTag("bingo_size_${sizeOption}x${sizeOption}")
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = "${sizeOption}×${sizeOption}",
                                         style = MaterialTheme.typography.labelLarge,
@@ -304,201 +152,149 @@ fun BingoTab(
                                         fontWeight = FontWeight.ExtraBold,
                                         color = if (selected) NeonMint else TextPrimary
                                     )
-                                    Text(
-                                        text = "${sizeOption * sizeOption} Felder",
-                                        fontSize = 10.sp,
-                                        color = if (selected) NeonMint.copy(alpha = 0.85f) else TextMuted
-                                    )
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // Clean "Abgeben" button (hides all edit controls once submitted)
-            Button(
-                onClick = { showLockConfirmDialog = true },
-                enabled = filledCount > 0,
-                shape = RoundedCornerShape(15.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = NeonMint,
-                    contentColor = OnNeonMint,
-                    disabledContainerColor = ObsidianCard,
-                    disabledContentColor = TextMuted
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("submit_lock_bingo_board_button")
-            ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Abgeben",
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-        }
-
-        // Round Controls Row: Reveal Boards + Start New Round
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                onClick = onRevealAllBoards,
-                shape = RoundedCornerShape(14.dp),
-                color = if (room.boardsRevealed) SolarGoldContainer else ObsidianCard,
-                border = BorderStroke(
-                    1.dp,
-                    if (room.boardsRevealed) SolarGold else SolarGold.copy(alpha = 0.4f)
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("reveal_all_boards_button")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.Visibility, contentDescription = null, tint = SolarGold, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (room.boardsRevealed) "Aufgedeckt!" else "Reveal",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = SolarGold
-                    )
-                }
-            }
-
-            Surface(
-                onClick = onRequestNewRound,
-                shape = RoundedCornerShape(14.dp),
-                color = ElectricVioletContainer,
-                border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.45f)),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("start_new_round_button")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.Replay, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Neue Runde",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = ElectricViolet
-                    )
-                }
-            }
-        }
-
-        // Bingo Celebration Banner (Always lets you keep playing for Double Bingo / Full House!)
-        val isFullHouse = cells.isNotEmpty() && checkedCount >= gridSize * gridSize && filledCount >= gridSize * gridSize
-        AnimatedVisibility(visible = userBingoCard?.hasBingo == true) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = NeonMintContainer,
-                border = BorderStroke(1.5.dp, if (isFullHouse) SolarGold else NeonMint)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(NeonMint.copy(alpha = 0.2f), SolarGold.copy(alpha = 0.14f))
-                            )
-                        )
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isFullHouse) SolarGold else NeonMint,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = if (isFullHouse) OnSolarGold else OnNeonMint,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        Column {
-                            val lines = userBingoCard?.bingoLineCount ?: 1
-                            Text(
-                                text = when {
-                                    isFullHouse -> "FULL HOUSE! ($lines× BINGO)"
-                                    lines > 1 -> "${lines}× BINGO!"
-                                    else -> "BINGO!"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isFullHouse) SolarGold else NeonMint
-                            )
-                            Text(
-                                text = if (isFullHouse)
-                                    "Komplettes Brett abgeräumt! Deckt jetzt alles auf oder startet eine neue Runde."
-                                else
-                                    "Du kannst einfach weiter spielen für mehr Reihen (+100 Coins je Reihe)!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextPrimary
-                            )
-                        }
-                    }
-
+                    // Action Pills Row (Editor / Pool / KI-Ideen)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FilledTonalButton(
-                            onClick = onRevealAllBoards,
-                            shape = RoundedCornerShape(12.dp),
+                        Surface(
+                            onClick = { showFullBoardEditor = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = ObsidianCard,
+                            border = BorderStroke(1.dp, ObsidianBorder),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .testTag("open_full_bingo_editor")
                         ) {
-                            Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Reveal", fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Editor", style = MaterialTheme.typography.labelMedium, color = TextPrimary, maxLines = 1)
+                            }
                         }
-                        Button(
-                            onClick = onRequestNewRound,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NeonMint,
-                                contentColor = OnNeonMint
-                            ),
+
+                        Surface(
+                            onClick = { showPoolDialog = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = ObsidianCard,
+                            border = BorderStroke(1.dp, ObsidianBorder),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .testTag("open_pool_dialog")
                         ) {
-                            Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Neue Runde", fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Lightbulb, contentDescription = null, tint = SolarGold, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Pool (${room.customPool.size})", style = MaterialTheme.typography.labelMedium, color = TextPrimary, maxLines = 1)
+                            }
+                        }
+
+                        Surface(
+                            onClick = { if (!isAiLoading) onGenerateAiBingo(gridSize * gridSize) },
+                            enabled = !isAiLoading,
+                            shape = RoundedCornerShape(14.dp),
+                            color = ObsidianCard,
+                            border = BorderStroke(1.dp, ObsidianBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("ai_bingo_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isAiLoading) {
+                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = NeonMint)
+                                } else {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = NeonMint, modifier = Modifier.size(16.dp))
+                                }
+                                Spacer(Modifier.width(5.dp))
+                                Text("KI", style = MaterialTheme.typography.labelMedium, color = TextPrimary, maxLines = 1)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Tactile Bright Bingo Grid
+        // Compact Bingo Celebration Banner (no duplicate buttons — keeps grid visible!)
+        val isFullHouse = cells.isNotEmpty() && checkedCount >= gridSize * gridSize && filledCount >= gridSize * gridSize
+        AnimatedVisibility(visible = userBingoCard?.hasBingo == true) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = NeonMintContainer,
+                border = BorderStroke(1.5.dp, if (isFullHouse) SolarGold else NeonMint)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(NeonMint.copy(alpha = 0.18f), SolarGold.copy(alpha = 0.12f))
+                            )
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isFullHouse) SolarGold else NeonMint,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.EmojiEvents,
+                                contentDescription = null,
+                                tint = if (isFullHouse) OnSolarGold else OnNeonMint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        val lines = userBingoCard?.bingoLineCount ?: 1
+                        Text(
+                            text = when {
+                                isFullHouse -> "FULL HOUSE! ($lines× BINGO)"
+                                lines > 1 -> "${lines}× BINGO!"
+                                else -> "BINGO!"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isFullHouse) SolarGold else NeonMint
+                        )
+                        Text(
+                            text = if (isFullHouse)
+                                "Komplettes Brett abgeräumt!"
+                            else
+                                "Spiel einfach weiter für mehr Reihen (+100 Coins).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Tactile Bright Bingo Grid — FRONT AND CENTER!
         if (userBingoCard != null && cells.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
@@ -654,23 +450,88 @@ fun BingoTab(
             }
         }
 
-        if (!isLocked && filledCount < gridSize * gridSize) {
+        // Clean Primary Submit CTA directly below the Bingo Grid (when unlocked)
+        if (!isLocked) {
+            Button(
+                onClick = { showLockConfirmDialog = true },
+                enabled = filledCount > 0,
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NeonMint,
+                    contentColor = OnNeonMint,
+                    disabledContainerColor = ObsidianCard,
+                    disabledContentColor = TextMuted
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("submit_lock_bingo_board_button")
+            ) {
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (filledCount == 0) "Erst Felder ausfüllen" else "Board abgeben ($filledCount/${gridSize * gridSize})",
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+
+        // Quiet Secondary Round Controls Row below the grid
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Surface(
+                onClick = onRevealAllBoards,
+                shape = RoundedCornerShape(14.dp),
+                color = if (room.boardsRevealed) SolarGoldContainer else ObsidianCard,
+                border = BorderStroke(
+                    1.dp,
+                    if (room.boardsRevealed) SolarGold else ObsidianBorder
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("reveal_all_boards_button")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Visibility, contentDescription = null, tint = SolarGold, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (room.boardsRevealed) "Alle Boards" else "Reveal",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (room.boardsRevealed) SolarGold else TextPrimary
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onRequestNewRound,
                 shape = RoundedCornerShape(14.dp),
                 color = ObsidianCard,
                 border = BorderStroke(1.dp, ObsidianBorder),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("start_new_round_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.EditNote, contentDescription = null, tint = ElectricViolet)
+                    Icon(Icons.Default.Replay, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Tippe auf leere Felder, um deine eigenen Insider einzutragen — oder fülle oben den Ideen-Pool.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        text = "Neue Runde",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
                     )
                 }
             }
@@ -774,7 +635,7 @@ fun BingoTab(
     // Full Custom Board Editor Dialog
     if (showFullBoardEditor && !isLocked) {
         var selectedSize by remember { mutableStateOf(gridSize) }
-        val fieldInputs = remember(selectedSize, userBingoCard) {
+        val fieldInputs = remember(selectedSize) {
             mutableStateListOf<String>().apply {
                 val total = selectedSize * selectedSize
                 for (i in 0 until total) {
@@ -1129,7 +990,7 @@ private fun ModeSegmentButton(
         shape = RoundedCornerShape(12.dp),
         color = if (selected) accent.copy(alpha = 0.2f) else Color.Transparent,
         border = if (selected) BorderStroke(1.dp, accent.copy(alpha = 0.7f)) else null,
-        modifier = modifier.height(44.dp)
+        modifier = modifier.height(48.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(

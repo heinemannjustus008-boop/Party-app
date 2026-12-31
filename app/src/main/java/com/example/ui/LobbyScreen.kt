@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,7 +68,7 @@ fun LobbyScreen(
     onDeleteAccount: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var selectedLobbyTab by remember { mutableIntStateOf(0) } // 0 = Übersicht (Left), 1 = Spiele (Center), 2 = Gruppen (Right)
+    var selectedLobbyTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Übersicht (Left), 1 = Spiele (Center), 2 = Gruppen (Right)
     var showJoinDialog by remember { mutableStateOf(false) }
     var showCreateGroupDialog by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
@@ -636,7 +637,8 @@ fun LobbyScreen(
                                     Toast.makeText(context, "Code ${room.code} kopiert!", Toast.LENGTH_SHORT).show()
                                 },
                                 onShareInvite = {
-                                    val shareText = "Komm in unsere Gruppe \"${room.name}\" bei PartyBingo & Bet! Gib einfach den Code #${room.code} ein."
+                                    val inviteUrl = "https://heinemannjustus008-boop.github.io/Party-app/play/?join=${room.code}"
+                                    val shareText = "Komm in unsere Gruppe \"${room.name}\" bei PartyBingo & Bet!\nDirekt beitreten: $inviteUrl\n(Code: #${room.code})"
                                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                         putExtra(Intent.EXTRA_TEXT, shareText)
                                         type = "text/plain"
@@ -1109,8 +1111,9 @@ fun LobbyScreen(
         )
     }
 
-    // Join Group Dialog
+    // Join Group Dialog (supports both 6-digit Android codes AND alphanumeric Web codes!)
     if (showJoinDialog) {
+        val cleanCode = roomCodeInput.trim().removePrefix("#").uppercase()
         AlertDialog(
             onDismissRequest = { showJoinDialog = false },
             containerColor = ObsidianCard,
@@ -1119,9 +1122,11 @@ fun LobbyScreen(
             text = {
                 OutlinedTextField(
                     value = roomCodeInput,
-                    onValueChange = { roomCodeInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                    label = { Text("6-stelliger Gruppen-Code") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    onValueChange = { raw ->
+                        roomCodeInput = raw.filter { ch -> ch.isLetterOrDigit() }.uppercase().take(8)
+                    },
+                    label = { Text("Gruppen-Code (z.B. 937482)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1130,13 +1135,13 @@ fun LobbyScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (roomCodeInput.length == 6) {
-                            onJoinRoom(roomCodeInput.trim())
+                        if (cleanCode.length >= 4) {
+                            onJoinRoom(cleanCode)
                             roomCodeInput = ""
                             showJoinDialog = false
                         }
                     },
-                    enabled = roomCodeInput.length == 6,
+                    enabled = cleanCode.length >= 4,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_join_room")
                 ) {
@@ -1149,74 +1154,6 @@ fun LobbyScreen(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun HeroModeButton(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = Color(0xCC0D0E14),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = accent.copy(alpha = 0.2f),
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
-                    maxLines = 1
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
     }
 }
 

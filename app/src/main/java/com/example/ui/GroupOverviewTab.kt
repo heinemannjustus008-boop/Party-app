@@ -449,7 +449,8 @@ fun GroupOverviewTab(
             }
             Surface(
                 onClick = {
-                    val shareText = "Komm in unsere Gruppe \"${room.name}\" bei PartyBingo & Bet! Code: #${room.code}"
+                    val inviteUrl = "https://heinemannjustus008-boop.github.io/Party-app/play/?join=${room.code}"
+                    val shareText = "Komm in unsere Gruppe \"${room.name}\" bei PartyBingo & Bet!\nDirekt beitreten: $inviteUrl\n(Code: #${room.code})"
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         putExtra(Intent.EXTRA_TEXT, shareText)
                         type = "text/plain"
